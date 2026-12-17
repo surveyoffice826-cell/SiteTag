@@ -168,6 +168,7 @@ def ai_fix(text):
     examples = "\n".join(retrieve(text))
     r = groq_client().chat.completions.create(
         model=models()["text"], temperature=0.1,
+        max_completion_tokens=500, extra_body={"reasoning_effort": "low"},
         messages=[
             {"role": "system", "content":
              "Rewrite a civil site note (may be Roman Urdu or misspelled) as ONE short "
@@ -187,6 +188,7 @@ def ai_labels(img):
     url = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
     r = groq_client().chat.completions.create(
         model=models()["vision"], temperature=0.1,
+        max_completion_tokens=400, extra_body={"reasoning_effort": "none"},
         messages=[{"role": "user", "content": [
             {"type": "text", "text":
              "Identify up to 5 clearly visible civil construction elements. Return only "
