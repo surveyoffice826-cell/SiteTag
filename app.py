@@ -4,14 +4,16 @@ import io
 import json
 import math
 import re
-from datetime import date
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 from xml.sax.saxutils import escape
 
 import streamlit as st
+import streamlit.components.v1 as components
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from rank_bm25 import BM25Okapi
 from sklearn.feature_extraction.text import TfidfVectorizer
+from streamlit_image_coordinates import streamlit_image_coordinates
 
 
 def secret(name, default=""):
@@ -21,12 +23,11 @@ def secret(name, default=""):
         return default
 
 
-# Groq models change often. Override any of them from Secrets.
+# Groq models change often. Override from Secrets if needed.
 def models():
     return {
         "text": secret("GROQ_TEXT_MODEL", "openai/gpt-oss-120b"),
         "vision": secret("GROQ_VISION_MODEL", "qwen/qwen3.8-27b"),
-        "voice": secret("GROQ_VOICE_MODEL", "whisper-large-v3-turbo"),
     }
 
 
@@ -36,6 +37,14 @@ def groq_client():
         raise RuntimeError("GROQ_API_KEY Secrets mein nahi hai")
     from groq import Groq
     return Groq(api_key=key, timeout=60)
+
+
+def now():
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo(secret("TIMEZONE", "Asia/Karachi")))
+    except Exception:
+        return datetime.now(timezone(timedelta(hours=5)))
 
 
 # ------------------------------------------------------------------ 8 RULES
@@ -48,9 +57,12 @@ SPELLING = {
     "sewrage": "Sewerage", "mainhole": "Manhole", "brickwork": "Brick Work",
     "progres": "Progress",
 }
+SEC = r"(?:Sector [A-Z]\b|MB#\d{2})"
+PTH = r"(?:Road|Street|Driveway|Part|House|Masjid|Plaza|Culvert) \d{2}\b"
+SID = r"(?:Left|Right) Side\b"
 
 
-def format_caption(text, sector="", path="", number=1, side=""):
+def normalize(text):
     t = " " + (text or "") + " "
     t = re.sub(r"field density test", "FDT", t, flags=re.I)
     for bad, good in SPELLING.items():
@@ -60,53 +72,58 @@ def format_caption(text, sector="", path="", number=1, side=""):
     t = re.sub(r"\bR\s*-?\s*(\d{1,2})\b", r"Road \1", t, flags=re.I)
     t = re.sub(r"\bMB\s*#?\s*(\d{1,2})\b",
                lambda m: f"MB#{int(m[1]):02d}", t, flags=re.I)
-    t = re.sub(r"\b(Road|Street|Driveway|Part)\s*#?\s*(\d{1,2})\b",
+    t = re.sub(r"\bSector\s+([A-Za-z])\b",
+               lambda m: f"Sector {m[1].upper()}", t, flags=re.I)
+    t = re.sub(r"\b(Road|Street|Driveway|Part|House|Masjid|Plaza|Culvert)\s*#?\s*(\d{1,2})\b",
                lambda m: f"{m[1]} {int(m[2]):02d}", t, flags=re.I)
     t = re.sub(r"(?<!sewerage )\bManholes?\b", "Sewerage Manhole", t, flags=re.I)
     t = re.sub(r"\bPCC\b(?!\s+Work)", "PCC Work", t, flags=re.I)
     t = re.sub(r"(?<!electric )\bPole Foundation\b",
                "Electric Pole Foundation", t, flags=re.I)
-    t = re.sub(r"\bBrick Work\b(?!\s+of\b)(?=[\s,.]*(?:(?:is|in|at|and|with|Sector|MB#|Road|Street|Driveway|Part|Left Side|Right Side)\b|MB#|$))",
+    t = re.sub(r"\bBrick Work\b(?!\s+of\b)(?=[\s,.]*(?:(?:is|in|at|and|with|Sector|"
+               r"MB#|Road|Street|Driveway|Part|Left Side|Right Side)\b|MB#|$))",
                "Brick Work of Sewerage Manhole", t, flags=re.I)
     t = re.sub(r"\bBrick Work\b(?!\s+of\b)", "Brick Work of", t, flags=re.I)
-    t = re.sub(r"\s*\bCommercial Area\b", "",
-               t, flags=re.I) if (sector == "Sector C" or
-                                  re.search(r"sector c\b", t, re.I)) else t
     t = re.sub(r"[,.]", " ", t)
-    t = " ".join(t.split())
+    return " ".join(t.split())
 
-    parts = re.split(r"\s+at\s+(?=(?:Sector|MB#))", t, maxsplit=1, flags=re.I)
+
+def clean_loc(value):
+    v = (value or "").strip()
+    if re.fullmatch(r"[A-Za-z]", v):
+        v = "Sector " + v.upper()
+    return normalize(v)
+
+
+def pull(pattern, s):
+    m = re.search(pattern, s, re.I)
+    if not m:
+        return "", s
+    return m.group(0), " ".join((s[:m.start()] + " " + s[m.end():]).split())
+
+
+def format_caption(text, sector="", path="", side=""):
+    work = normalize(text)
+    parts = re.split(r"\s+at\s+(?=(?:Sector|MB#))", work, maxsplit=1, flags=re.I)
     work = parts[0]
-    location = parts[1] if len(parts) > 1 else ""
-    if not location:
-        loc = (r"\b(?:Sector [A-Z]|(?:Road|Street|Driveway|Part) \d{2}|Left Side|Right Side)\b"
-               r"|\bMB#\d{2}")
-        typed = re.findall(loc, work, flags=re.I)
-        work = " ".join(re.sub(loc, " ", work, flags=re.I).split())
-        if any(re.match(r"(Sector|MB#)", x, re.I) for x in typed):
-            sector = ""
-        if any(re.match(r"(Road|Street|Driveway|Part) ", x, re.I) for x in typed):
-            path = ""
-        if any(re.search(r"Side$", x, re.I) for x in typed):
-            side = ""
-        bits = []
-        if sector:
-            bits.append("MB#01" if sector == "MB01" else sector)
-        if path:
-            bits.append(f"{path} {int(number):02d}")
-        if side:
-            bits.append(side)
-        first = [x for x in typed if re.match(r"(Sector|MB#)", x, re.I)]
-        rest = [x for x in typed if x not in first]
-        bits = first + bits[:1 if sector else 0] + rest + bits[1 if sector else 0:]
-        location = " ".join(bits)
+    if len(parts) > 1:
+        location = parts[1]
+    else:
+        t_sec, work = pull(SEC, work)
+        t_pth, work = pull(PTH, work)
+        t_sid, work = pull(SID, work)
+        work = re.sub(r"\s+at$", "", work, flags=re.I)
+        location = " ".join(x for x in (t_sec or clean_loc(sector),
+                                        t_pth or clean_loc(path),
+                                        t_sid or clean_loc(side)) if x)
     if not work:
         return ""
     work = re.sub(r"(?<!is )\bin progress\b", "is in Progress", work, flags=re.I)
-    status = r"\b(is|are|was|has been)\b|\b(completed|started|in progress)\b"
-    if not re.search(status, work, re.I):
+    if not re.search(r"\b(is|are|was|has been)\b|\b(completed|started)\b", work, re.I):
         work += " is in Progress"
     out = work + (f" at {location}" if location else "")
+    if re.search(r"\bSector C\b", out, re.I):
+        out = " ".join(re.sub(r"\bCommercial Area\b", "", out, flags=re.I).split())
 
     words = []
     for i, w in enumerate(out.split()):
@@ -191,9 +208,10 @@ def ai_labels(img):
         max_completion_tokens=400, extra_body={"reasoning_effort": "none"},
         messages=[{"role": "user", "content": [
             {"type": "text", "text":
-             "Identify up to 5 clearly visible civil construction elements. Return only "
-             'a JSON array: [{"tag":"Brick Work","x":40,"y":55}] where x and y are the '
-             "element centre as percent of image width and height. Tags: max 4 words."},
+             "Identify up to 4 of the most important clearly visible civil construction "
+             "elements. Return only a JSON array: "
+             '[{"tag":"Brick Work","x":40,"y":55}] where x and y are the element centre '
+             "as percent of image width and height. Tags: max 3 words, no duplicates."},
             {"type": "image_url", "image_url": {"url": url}},
         ]}])
     raw = re.sub(r"<think>.*?</think>", "", r.choices[0].message.content or "", flags=re.S)
@@ -201,29 +219,27 @@ def ai_labels(img):
     if not m:
         raise ValueError("AI ne labels nahi diye, dobara try karein")
     out = []
-    for d in json.loads(m[0])[:5]:
-        out.append(new_label(str(d["tag"]), d.get("x", 50), d.get("y", 50)))
+    for d in json.loads(m[0])[:4]:
+        lab = new_label(str(d["tag"]).strip()[:30], d.get("x", 50), d.get("y", 50))
+        lab["ai"] = True
+        out.append(lab)
     return out
 
 
-def transcribe(audio):
-    r = groq_client().audio.transcriptions.create(
-        file=("note.wav", audio.getvalue()), model=models()["voice"])
-    return r.text
-
-
 # ------------------------------------------------------------ PHOTO LABELS
+SPOTS = [(30, 40), (68, 55), (42, 72), (75, 30)]
+
+
 def new_label(tag="New Label", x=50, y=50):
     clamp = lambda v: max(0, min(100, int(float(v))))
     st.session_state.uid += 1
-    x, y = clamp(x), clamp(y)
-    return {"id": st.session_state.uid, "tag": tag, "x": x, "y": y,
-            "tx": clamp(x + 15 if x < 60 else x - 15),
-            "ty": clamp(y - 18 if y > 25 else y + 18)}
+    return {"id": st.session_state.uid, "tag": tag, "x": clamp(x), "y": clamp(y)}
 
 
-def get_font(size):
-    for name in ("DejaVuSans-Bold.ttf", "arialbd.ttf"):
+def get_font(size, bold=True):
+    names = (("DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf", "arialbd.ttf") if bold
+             else ("DejaVuSans.ttf", "LiberationSans-Regular.ttf", "arial.ttf"))
+    for name in names:
         try:
             return ImageFont.truetype(name, size)
         except OSError:
@@ -231,36 +247,156 @@ def get_font(size):
     return ImageFont.load_default(size=size)
 
 
-def draw_labels(img, labels):
-    out = img.copy()
-    d = ImageDraw.Draw(out)
-    w, h = out.size
-    size = max(14, min(w, h) // 32)
-    font, lw = get_font(size), max(2, size // 7)
+def bar_h(w):
+    return int(max(36, w * 0.075))
+
+
+def draw_labels(img, labels, selected=None, reserve=0):
+    """Clean layout: tags sit in two columns on the photo edges, never overlapping.
+    Returns (image, hits) where hits are positions as fractions of the image."""
+    base = img.convert("RGBA")
+    w, h = base.size
+    ov = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    size = max(13, w // 36)
+    font = get_font(size)
+    pad, margin = size // 2, max(6, w // 60)
+    box_h, gap, lw = int(size * 1.7), max(4, size // 3), max(2, size // 9)
+
+    items = []
     for lab in labels:
-        if not lab["tag"].strip():
-            continue
-        px, py = lab["x"] * w / 100, lab["y"] * h / 100
-        tx, ty = lab["tx"] * w / 100, lab["ty"] * h / 100
-        box = d.textbbox((0, 0), lab["tag"], font=font)
-        bw, bh, pad = box[2] - box[0], box[3] - box[1], size // 2
-        left = min(max(tx - bw / 2, pad), max(pad, w - bw - pad))
-        top = min(max(ty - bh / 2, pad), max(pad, h - bh - pad))
-        cx, cy = left + bw / 2, top + bh / 2
-        d.line((cx, cy, px, py), fill="#F59E0B", width=lw)
-        ang, a = math.atan2(py - cy, px - cx), size * 0.8
-        d.polygon([(px, py),
-                   (px - a * math.cos(ang - 0.45), py - a * math.sin(ang - 0.45)),
-                   (px - a * math.cos(ang + 0.45), py - a * math.sin(ang + 0.45))],
-                  fill="#F59E0B")
-        d.rounded_rectangle((left - pad, top - pad / 2, left + bw + pad, top + bh + pad / 2),
-                            radius=pad, fill="#0F172A", outline="#F59E0B", width=lw)
-        d.text((left - box[0], top - box[1]), lab["tag"], font=font, fill="white")
-    return out
+        tag = lab["tag"].strip()
+        if tag:
+            items.append({"lab": lab, "tag": tag, "w": d.textlength(tag, font=font) + 2 * pad,
+                          "px": lab["x"] * w / 100, "py": lab["y"] * h / 100,
+                          "side": "L" if lab["x"] < 50 else "R"})
+    top_lim, bot_lim = margin, h - margin - reserve
+    for i in items:
+        i["x"] = margin if i["side"] == "L" else w - margin - i["w"]
+        dx = i["px"] - (i["x"] + i["w"]) if i["side"] == "L" else i["x"] - i["px"]
+        i["want"] = i["py"] - box_h / 2
+        if dx < 2.2 * size:  # point sits next to its tag: move tag up/down so the arrow shows
+            i["want"] += (-2 if i["py"] > (top_lim + bot_lim) / 2 else 2) * box_h
+    for side in ("L", "R"):
+        grp = sorted((i for i in items if i["side"] == side), key=lambda i: i["want"])
+        ys = []
+        for i in grp:
+            y = max(top_lim, i["want"])
+            if ys:
+                y = max(y, ys[-1] + box_h + gap)
+            ys.append(y)
+        limit = bot_lim - box_h
+        for k in range(len(ys) - 1, -1, -1):
+            ys[k] = min(ys[k], limit)
+            limit = ys[k] - box_h - gap
+        for i, y in zip(grp, ys):
+            i["y"] = max(top_lim, y)
+            i["x"] = margin if side == "L" else w - margin - i["w"]
+
+    navy, amber = (15, 23, 42), (245, 158, 11)
+    for i in items:
+        sel = i["lab"]["id"] == selected
+        ax = i["x"] + (i["w"] if i["side"] == "L" else 0)
+        ay = i["y"] + box_h / 2
+        ang = math.atan2(i["py"] - ay, i["px"] - ax)
+        a = size * 0.9
+        bx, by = i["px"] - a * 0.8 * math.cos(ang), i["py"] - a * 0.8 * math.sin(ang)
+        width = lw + (1 if sel else 0)
+        d.line((ax, ay, bx, by), fill=navy + (200,), width=width + 2)
+        d.line((ax, ay, bx, by), fill=amber + (255,), width=width)
+        tip = [(i["px"], i["py"]),
+               (i["px"] - a * math.cos(ang - 0.42), i["py"] - a * math.sin(ang - 0.42)),
+               (i["px"] - a * math.cos(ang + 0.42), i["py"] - a * math.sin(ang + 0.42))]
+        d.polygon(tip, fill=amber + (255,), outline=navy + (255,))
+    hits = []
+    for i in items:
+        sel = i["lab"]["id"] == selected
+        x0, y0, x1, y1 = i["x"], i["y"], i["x"] + i["w"], i["y"] + box_h
+        d.rounded_rectangle((x0, y0, x1, y1), radius=box_h // 2,
+                            fill=(amber + (250,)) if sel else (navy + (222,)),
+                            outline=(255, 255, 255, 170), width=max(1, lw // 2))
+        d.text(((x0 + x1) / 2, (y0 + y1) / 2), i["tag"], font=font, anchor="mm",
+               fill=navy + (255,) if sel else (255, 255, 255, 255))
+        hits.append({"id": i["lab"]["id"], "rect": (x0 / w, y0 / h, x1 / w, y1 / h),
+                     "pt": (i["px"] / w, i["py"] / h)})
+    return Image.alpha_composite(base, ov).convert("RGB"), hits
+
+
+def hit_test(hits, cx, cy, aspect):
+    best = None
+    for hh in hits:
+        x0, y0, x1, y1 = hh["rect"]
+        if x0 - 0.01 <= cx <= x1 + 0.01 and y0 - 0.01 <= cy <= y1 + 0.01:
+            dist = 0
+        else:
+            dist = math.hypot(cx - hh["pt"][0], (cy - hh["pt"][1]) / aspect)
+            if dist > 0.06:
+                continue
+        if best is None or dist < best[0]:
+            best = (dist, hh["id"])
+    return best[1] if best else None
+
+
+def fit(d, text, font, maxw):
+    if d.textlength(text, font=font) <= maxw:
+        return text
+    while text and d.textlength(text + "...", font=font) > maxw:
+        text = text[:-1]
+    return text.rstrip() + "..."
+
+
+def stamp_profile(img, p):
+    base = img.convert("RGBA")
+    w, h = base.size
+    bh = bar_h(w)
+    top = h - bh
+    ov = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    d.rectangle((0, top, w, h), fill=(15, 23, 42, 228))
+    d.rectangle((0, top, w, top + max(2, bh // 18)), fill=(245, 158, 11, 255))
+    s = max(10, int(bh * 0.30))
+    fb, fr = get_font(s), get_font(int(s * 0.9), bold=False)
+    x = int(bh * 0.28)
+    if p.get("logo"):
+        try:
+            lg = Image.open(io.BytesIO(p["logo"])).convert("RGBA")
+            lg.thumbnail((int(bh * 0.78), int(bh * 0.78)))
+            ov.paste(lg, (x, top + (bh - lg.height) // 2), lg)
+            x += lg.width + int(s * 0.7)
+        except Exception:
+            pass
+    when = now().strftime("%d-%m-%Y  %H:%M")
+    tw = d.textlength(when, font=fr)
+    maxw = w - x - tw - int(bh * 0.6)
+    who = ", ".join(v for v in (p["name"].strip(), p["desig"].strip()) if v)
+    lines = [(p["company"].strip(), fb),
+             (" | ".join(v for v in (p["project"].strip(), who) if v), fr)]
+    lines = [(t, f) for t, f in lines if t]
+    for k, (t, f) in enumerate(lines):
+        d.text((x, top + bh * (k + 1) / (len(lines) + 1)), fit(d, t, f, maxw),
+               font=f, fill=(255, 255, 255, 255), anchor="lm")
+    d.text((w - int(bh * 0.28), top + bh / 2), when, font=fr,
+           fill=(253, 230, 138, 255), anchor="rm")
+    return Image.alpha_composite(base, ov).convert("RGB")
+
+
+def render(img, labels, selected, prof):
+    on = prof["stamp"]
+    out, hits = draw_labels(img, labels, selected, bar_h(img.width) if on else 0)
+    return (stamp_profile(out, prof) if on else out), hits
+
+
+def to_jpg(img, quality=92, max_side=None):
+    if max_side:
+        img = img.copy()
+        img.thumbnail((max_side, max_side))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=quality)
+    return buf.getvalue()
 
 
 # --------------------------------------------------------------------- PDF
-def make_pdf(reports, company):
+def make_pdf(reports, prof):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
@@ -270,13 +406,28 @@ def make_pdf(reports, company):
     navy = colors.HexColor("#0F172A")
     title = ParagraphStyle("t", fontName="Helvetica-Bold", fontSize=17, leading=22,
                            alignment=1, textColor=navy)
+    sub = ParagraphStyle("u", fontName="Helvetica", fontSize=10, leading=14,
+                         alignment=1, textColor=colors.HexColor("#475569"))
     sec = ParagraphStyle("s", fontName="Helvetica-Bold", fontSize=13, leading=20,
                          textColor=colors.white, backColor=navy, borderPadding=4,
                          spaceBefore=12, spaceAfter=12)
     cap = ParagraphStyle("c", fontName="Helvetica-Bold", fontSize=10, leading=14,
                          alignment=1, spaceBefore=5, spaceAfter=14)
-    story = [Paragraph(escape(company), title),
-             Paragraph(f"Daily Progress Report {date.today():%d-%m-%Y}", title)]
+    story = []
+    if prof.get("logo"):
+        try:
+            iw, ih = Image.open(io.BytesIO(prof["logo"])).size
+            s = min(45 * mm / iw, 18 * mm / ih)
+            story += [RLImage(io.BytesIO(prof["logo"]), iw * s, ih * s), Spacer(1, 3 * mm)]
+        except Exception:
+            pass
+    story.append(Paragraph(escape(prof["company"].strip() or "Daily Progress Report"), title))
+    if prof["project"].strip():
+        story.append(Paragraph(escape(prof["project"].strip()), sub))
+    story.append(Paragraph(f"Daily Progress Report - {now():%d-%m-%Y}", sub))
+    who = ", ".join(v for v in (prof["name"].strip(), prof["desig"].strip()) if v)
+    if who:
+        story.append(Paragraph("Prepared by: " + escape(who), sub))
     for module in ("Infrastructure", "Structure"):
         items = [r for r in reports if r["module"] == module]
         if not items:
@@ -293,144 +444,349 @@ def make_pdf(reports, company):
     return buf.getvalue()
 
 
+# ------------------------------------------------------------------- SHARE
+SHARE_HTML = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif}
+button{width:100%;height:50px;border:0;border-radius:16px;background:__BG__;color:__FG__;
+font-size:16px;font-weight:600;box-shadow:0 6px 16px rgba(15,23,42,.14);cursor:pointer}
+button:active{transform:scale(.98)}#m{font-size:12px;color:#475569;margin-top:6px;text-align:center}
+</style></head><body><button id="b">__LABEL__</button><div id="m"></div><script>
+const B64="__B64__",NAME=__NAME__,MIME=__MIME__,TEXT=__TEXT__;
+const btn=document.getElementById('b'),msg=document.getElementById('m');
+function mk(){const s=atob(B64),a=new Uint8Array(s.length);
+for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return new File([a],NAME,{type:MIME});}
+function save(f){const u=URL.createObjectURL(f),a=document.createElement('a');
+a.href=u;a.download=NAME;a.click();}
+btn.onclick=async()=>{msg.textContent='';const f=mk(),d={files:[f],title:NAME,text:TEXT};
+try{
+ if(navigator.canShare&&navigator.canShare(d)){await navigator.share(d);msg.textContent='Share ho gayi';}
+ else if(navigator.share){await navigator.share({title:NAME,text:TEXT});
+  msg.textContent='Is browser se sirf caption share hua, photo Save se attach karein';}
+ else{save(f);msg.textContent='Is browser mein share nahi hai, file download ho gayi';}
+}catch(e){
+ if(e&&e.name==='AbortError')return;
+ if(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')){save(f);
+  msg.textContent='Share allowed nahi, file download ho gayi';}
+ else msg.textContent='Share nahi ho saka: '+(e&&e.message?e.message:e);}};
+</script></body></html>"""
+
+
+def share_html(label, filename, mime, data, text="", bg="#F59E0B", fg="#0F172A"):
+    def js(v):
+        return json.dumps(v).replace("</", "<\\/")
+    return (SHARE_HTML.replace("__LABEL__", escape(label)).replace("__BG__", bg)
+            .replace("__FG__", fg).replace("__B64__", base64.b64encode(data).decode())
+            .replace("__NAME__", js(filename)).replace("__MIME__", js(mime))
+            .replace("__TEXT__", js(text)))
+
+
+def share_button(*a, **k):
+    components.html(share_html(*a, **k), height=82)
+
+
 # ---------------------------------------------------------------------- UI
-st.set_page_config(page_title="SiteTag", page_icon="🏗️", layout="centered")
-st.markdown("""<style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
-.stApp {background:#F8FAFC; color:#0F172A; font-family:'Inter',sans-serif;}
-.hdr {background:#0F172A; color:white; padding:14px; border-radius:14px; text-align:center;
-      font-size:24px; font-weight:700; margin-bottom:12px;}
-.stButton button, .stDownloadButton button {background:#F59E0B; color:#0F172A; border:none;
-      font-weight:600; border-radius:10px; min-height:46px;}
-.st-key-wa a {background:#10B981 !important; color:white !important; border:none;}
-</style><div class="hdr">🏗️ SiteTag</div>""", unsafe_allow_html=True)
+CSS = """<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+:root{--navy:#0F172A;--amber:#F59E0B;--green:#10B981;--sub:#64748B}
+.stApp,.stApp p,.stApp label,.stApp button,.stApp input,.stApp textarea,.stApp h1,.stApp h2,
+.stApp h3,.stApp div[data-baseweb]{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",
+"SF Pro Display","Inter",system-ui,sans-serif!important}
+.stApp{color:var(--navy);background:
+ radial-gradient(900px 520px at 0% -8%,#FDE7BE 0%,transparent 62%),
+ radial-gradient(800px 480px at 100% 0%,#D7E5FF 0%,transparent 58%),#F5F7FB}
+header[data-testid="stHeader"]{background:transparent}
+.block-container{max-width:560px;padding:1rem 1rem 4rem}
+.hero{padding:6px 6px 14px}.hero b{font-size:34px;letter-spacing:-.8px;font-weight:700}
+.hero span{display:block;color:var(--sub);font-size:14px;margin-top:-2px}
+.sec{font-size:12px;letter-spacing:.07em;font-weight:600;color:var(--sub);
+ text-transform:uppercase;margin:18px 8px 6px}
+div[class*="st-key-card"]{background:rgba(255,255,255,.64);backdrop-filter:blur(26px) saturate(180%);
+ -webkit-backdrop-filter:blur(26px) saturate(180%);border:1px solid rgba(255,255,255,.85)!important;
+ border-radius:28px!important;box-shadow:0 12px 34px rgba(15,23,42,.08),inset 0 1px 0 #fff;padding:8px 6px}
+[data-testid="stWidgetLabel"] p{font-size:13px;font-weight:500;color:var(--sub)}
+.stTabs [data-baseweb="tab-list"]{background:rgba(118,118,128,.16);border-radius:15px;padding:3px;gap:0}
+.stTabs [data-baseweb="tab"]{flex:1;justify-content:center;height:38px;border-radius:12px;
+ font-weight:600;color:#334155;padding:0 6px}
+.stTabs [aria-selected="true"]{background:#fff;color:var(--navy);box-shadow:0 2px 10px rgba(0,0,0,.12)}
+.stTabs [data-baseweb="tab-highlight"],.stTabs [data-baseweb="tab-border"]{display:none}
+[data-testid="stBaseButton-primary"],[data-testid="stBaseButton-secondary"],
+[data-testid="stDownloadButton"] button,[data-testid="stBaseButton-pills"],
+[data-testid="stBaseButton-pillsActive"]{border-radius:16px;font-weight:600;min-height:46px;
+ transition:transform .12s ease}
+[data-testid="stBaseButton-primary"]{background:var(--amber);color:var(--navy);border:0;
+ box-shadow:0 6px 16px rgba(245,158,11,.35)}
+[data-testid="stBaseButton-primary"]:hover{background:#FBB02D;color:var(--navy)}
+[data-testid="stBaseButton-secondary"],[data-testid="stDownloadButton"] button{
+ background:rgba(255,255,255,.8);color:var(--navy);border:1px solid rgba(15,23,42,.08);
+ box-shadow:0 4px 14px rgba(15,23,42,.06)}
+[data-testid="stBaseButton-primary"]:active,[data-testid="stBaseButton-secondary"]:active{
+ transform:scale(.98)}
+[data-testid="stBaseButton-pills"],[data-testid="stBaseButton-pillsActive"]{min-height:38px;
+ border-radius:999px;background:rgba(118,118,128,.14);border:0;color:var(--navy)}
+[data-testid="stBaseButton-pillsActive"]{background:var(--navy);color:#fff}
+[data-testid="stBaseButton-pillsActive"] p{color:#fff}
+.st-key-wa a{background:var(--green)!important;color:#fff!important;border:0!important;
+ border-radius:16px;min-height:46px;font-weight:600;box-shadow:0 6px 16px rgba(16,185,129,.3)}
+.stTextInput input,.stTextArea textarea{background:rgba(118,118,128,.12)!important;border:0!important;
+ border-radius:14px!important;color:var(--navy)}
+[data-testid="stFileUploaderDropzone"]{background:rgba(118,118,128,.10);border:1px dashed rgba(15,23,42,.18);
+ border-radius:18px}
+[data-testid="stExpander"]{border:0;background:rgba(118,118,128,.10);border-radius:16px}
+[data-testid="stCode"]{border-radius:16px}
+div[data-testid="stImageCoordinates"] img,iframe[title*="image_coordinates"]{border-radius:20px}
+</style>"""
 
-ss = st.session_state
-for k, v in {"uid": 0, "labels": [], "reports": [], "desc": "", "photo_id": None,
-             "widget_n": 0}.items():
-    ss.setdefault(k, v)
 
-if "flash" in ss:
-    st.success(ss.pop("flash"))
+def pick(label, key, options, hint, suffix=""):
+    """Few quick buttons + a text box: any value can be typed and edited."""
+    ss = st.session_state
+    ss.setdefault(key, "")
 
-tab_new, tab_reports = st.tabs(["📸 New Report", f"📄 Today's Saved Reports ({len(ss.reports)})"])
+    def from_pill():
+        if ss.get(key + "_pill"):
+            ss[key] = ss[key + "_pill"] + suffix
 
-with tab_new:
-    st.subheader("1. Module")
-    module = st.pills("Module", ["Infrastructure", "Structure"], default="Infrastructure",
-                      label_visibility="collapsed") or "Infrastructure"
+    def from_text():
+        ss[key + "_pill"] = None
 
-    st.subheader("2. Location")
-    sector = st.pills("Sector / Block", ["Sector A", "Sector B", "Sector C", "Sector E", "MB01"]) or ""
-    path = st.pills("Path / Unit", ["Road", "Street", "Driveway", "Part", "Culvert",
-                                    "Masjid", "House"]) or ""
-    number = st.select_slider("Number", options=list(range(1, 100)),
-                              format_func=lambda n: f"{n:02d}")
-    if module == "Infrastructure":
-        side = st.pills("Side", ["Left Side", "Right Side"]) or ""
-    else:
-        side = st.pills("Floor Level", ["Basement", "Ground Floor", "First Floor",
-                                        "Second Floor", "Third Floor", "Roof"]) or ""
+    st.pills(label, options, key=key + "_pill", on_change=from_pill)
+    st.text_input(label, key=key, placeholder=hint, on_change=from_text,
+                  label_visibility="collapsed")
+    return ss[key].strip()
 
-    st.subheader("3. Photo")
-    source = st.radio("Source", ["Gallery", "Camera"], horizontal=True,
-                      label_visibility="collapsed")
-    key = f"{source}_{ss.widget_n}"
-    file = (st.camera_input("Photo", key=key) if source == "Camera" else
-            st.file_uploader("Photo", type=["jpg", "jpeg", "png", "webp"], key=key))
 
-    if file:
-        if ss.photo_id != file.file_id:
-            ss.photo_id, ss.labels = file.file_id, []
-        img = ImageOps.exif_transpose(Image.open(file)).convert("RGB")
-        img.thumbnail((2400, 2400))
+def get_profile():
+    ss = st.session_state
+    return {"name": ss.p_name, "desig": ss.p_desig, "company": ss.p_company,
+            "project": ss.p_project, "logo": ss.p_logo, "stamp": ss.p_stamp}
 
-        c1, c2 = st.columns(2)
-        if c1.button("✨ AI Auto-Label", use_container_width=True):
-            try:
-                with st.spinner("AI photo dekh raha hai..."):
-                    ss.labels += ai_labels(img)
-            except Exception as e:
-                st.error(f"AI label nahi laga, manual add karein. ({e})")
-        if c2.button("➕ Add Label", use_container_width=True):
-            ss.labels.append(new_label())
 
-        preview = st.empty()
-        for lab in list(ss.labels):
-            i = lab["id"]
-            with st.expander(f"🏷️ {lab['tag']}"):
-                lab["tag"] = st.text_input("Text", lab["tag"], key=f"tag{i}")
-                lab["x"] = st.slider("Arrow left / right", 0, 100, lab["x"], key=f"x{i}")
-                lab["y"] = st.slider("Arrow up / down", 0, 100, lab["y"], key=f"y{i}")
-                lab["tx"] = st.slider("Label left / right", 0, 100, lab["tx"], key=f"tx{i}")
-                lab["ty"] = st.slider("Label up / down", 0, 100, lab["ty"], key=f"ty{i}")
-                if st.button("🗑️ Delete", key=f"del{i}"):
-                    ss.labels.remove(lab)
-                    st.rerun()
-        labeled = draw_labels(img, ss.labels)
-        preview.image(labeled, use_container_width=True)
+def main():
+    st.set_page_config(page_title="SiteTag", page_icon="🏗️", layout="centered")
+    st.markdown(CSS + '<div class="hero"><b>SiteTag</b><span>Site photo se report, ek tap mein</span></div>',
+                unsafe_allow_html=True)
+    ss = st.session_state
+    qp = st.query_params
+    for k, v in {"uid": 0, "labels": [], "reports": [], "desc": "", "photo_id": None,
+                 "widget_n": 0, "selected": None, "last_click": None, "msg": None,
+                 "logo_n": 0, "p_logo": None, "p_stamp": True,
+                 "p_name": qp.get("pn", ""), "p_desig": qp.get("pd", ""),
+                 "p_company": qp.get("pc", ""), "p_project": qp.get("pp", "")}.items():
+        ss.setdefault(k, v)
+    if "flash" in ss:
+        st.success(ss.pop("flash"))
 
-        st.subheader("4. Description")
-        audio = st.audio_input("🎤 Bol kar likhwayein", key=f"audio_{ss.widget_n}")
-        b1, b2, b3 = st.columns(3)
-        if b1.button("From Labels", use_container_width=True):
-            tags = [l["tag"] for l in ss.labels if l["tag"].strip()]
-            if tags:
-                ss.desc = format_caption(" and ".join(tags), sector, path, number, side)
+    tab_new, tab_rep, tab_prof = st.tabs(
+        ["Report", f"Saved ({len(ss.reports)})", "Profile"])
+
+    # ------------------------------------------------------------ NEW REPORT
+    with tab_new:
+        module = st.segmented_control("Module", ["Infrastructure", "Structure"],
+                                      default="Infrastructure", key="module",
+                                      label_visibility="collapsed") or "Infrastructure"
+
+        st.markdown('<div class="sec">1 · Location</div>', unsafe_allow_html=True)
+        with st.container(border=True, key="card_loc"):
+            sector = pick("Sector / Block", "sector",
+                          ["Sector A", "Sector B", "Sector C", "MB01"],
+                          "Sector D ya koi bhi likhein")
+            if module == "Infrastructure":
+                path = pick("Path / Unit", "path_i", ["Road", "Street", "Driveway", "Part"],
+                            "Road 8 ya koi bhi likhein", suffix=" ")
+                side = pick("Side", "side_i", ["Left Side", "Right Side"],
+                            "Left Side ya koi bhi likhein")
             else:
-                st.warning("Pehle label lagayein")
-        if b2.button("Voice to Text", use_container_width=True, disabled=audio is None):
-            try:
-                ss.desc = transcribe(audio)
-            except Exception as e:
-                st.error(f"Voice kaam nahi ki: {e}")
-        if b3.button("🪄 Magic Auto-Fix", use_container_width=True):
-            if ss.desc.strip():
-                raw = ss.desc
-                try:
-                    raw = ai_fix(raw)
-                except Exception as e:
-                    st.info(f"AI ke baghair sirf rules lagaye hain. ({e})")
-                ss.desc = format_caption(raw, sector, path, number, side)
-            else:
-                st.warning("Pehle kuch likhein")
-        st.text_area("Description", key="desc", height=100)
-        caption = format_caption(ss.desc, sector, path, number, side)
-        if caption:
-            st.markdown("**Official Caption**")
-            st.code(caption, language=None, wrap_lines=True)
+                path = pick("Building / Unit", "path_s", ["Masjid", "House", "Plaza", "Part"],
+                            "House 5 ya koi bhi likhein", suffix=" ")
+                side = pick("Floor", "side_s",
+                            ["Ground Floor", "First Floor", "Second Floor", "Roof"],
+                            "Third Floor ya koi bhi likhein")
 
-        st.subheader("5. Save and Share")
-        out = io.BytesIO()
-        labeled.save(out, "JPEG", quality=95)
-        jpg = out.getvalue()
-        st.download_button("🖼️ Save Picture", jpg, "sitetag.jpg", "image/jpeg",
-                           use_container_width=True)
-        if caption:
-            with st.container(key="wa"):
-                st.link_button("📲 WhatsApp Caption", "https://wa.me/?text=" + quote(caption),
-                               use_container_width=True)
-            st.caption("WhatsApp link sirf text bhejta hai, photo Save Picture se attach karein")
-        if st.button("✅ Add to Today's Reports", use_container_width=True, disabled=not caption):
-            ss.reports.append({"module": module, "caption": caption, "image": jpg})
-            ss.labels, ss.photo_id = [], None
-            ss.widget_n += 1
-            del ss["desc"]
-            ss.flash = "Report save ho gayi"
-            st.rerun()
+        st.markdown('<div class="sec">2 · Photo</div>', unsafe_allow_html=True)
+        prof = get_profile()
+        with st.container(border=True, key="card_photo"):
+            source = st.segmented_control("Source", ["Gallery", "Camera"], default="Gallery",
+                                          key="source", label_visibility="collapsed") or "Gallery"
+            key = f"{source}_{ss.widget_n}"
+            file = (st.camera_input("Photo", key=key) if source == "Camera" else
+                    st.file_uploader("Photo", type=["jpg", "jpeg", "png", "webp"], key=key))
 
-with tab_reports:
-    if not ss.reports:
-        st.info("Abhi koi report nahi. Browser refresh karne se list khali ho jati hai.")
-    else:
-        st.warning("Refresh se pehle PDF download kar lein")
-        company = st.text_input("Company Name", "Company Name")
-        chosen = []
-        for n, r in enumerate(ss.reports):
-            st.image(r["image"], width=220)
-            if st.checkbox(r["caption"], value=True, key=f"pick{n}"):
-                chosen.append(r)
-        if chosen:
-            st.download_button("📄 Generate Daily PDF Report", make_pdf(chosen, company),
-                               f"SiteTag_{date.today()}.pdf", "application/pdf",
-                               use_container_width=True)
+            if file:
+                if ss.photo_id != file.file_id:
+                    ss.photo_id, ss.labels, ss.selected = file.file_id, [], None
+                    ss.last_click, ss.lab_pick, ss.desc = None, None, ""
+                img = ImageOps.exif_transpose(Image.open(file)).convert("RGB")
+                img.thumbnail((2400, 2400))
+                pv = img.copy()
+                pv.thumbnail((1000, 1000))
+
+                c1, c2 = st.columns(2)
+                if c1.button("✨ AI Auto-Label", type="primary", use_container_width=True):
+                    try:
+                        with st.spinner("AI photo dekh raha hai..."):
+                            fresh = ai_labels(img)
+                        ss.labels = [l for l in ss.labels if not l.get("ai")] + fresh
+                        ss.selected, ss.lab_pick = None, None
+                    except Exception as e:
+                        st.error(f"AI label nahi laga, manual add karein. ({e})")
+                if c2.button("➕ Add Label", use_container_width=True):
+                    ss.labels.append(new_label("New Label", *SPOTS[len(ss.labels) % 4]))
+
+                shown, hits = render(pv, ss.labels, ss.selected, prof)
+                click = streamlit_image_coordinates(
+                    shown, key=f"img_{ss.widget_n}", width="stretch",
+                    image_format="JPEG", jpeg_quality=88)
+                if ss.labels:
+                    st.caption("👆 Photo par label ko tap karein, description khud ban jayegi")
+                if click:
+                    stamp = (click["x"], click["y"], click.get("unix_time"))
+                    if stamp != ss.last_click:
+                        ss.last_click = stamp
+                        hit = hit_test(hits, click["x"] / click["width"],
+                                       click["y"] / click["height"], pv.width / pv.height)
+                        if hit is not None:
+                            ss.selected, ss.lab_pick = hit, hit
+                            ss.desc = format_caption(
+                                next(l["tag"] for l in ss.labels if l["id"] == hit))
+                            st.rerun()
+
+                if ss.labels:
+                    tags = {l["id"]: l["tag"] for l in ss.labels}
+
+                    def choose():
+                        sid = ss.get("lab_pick")
+                        if sid in tags:
+                            ss.selected = sid
+                            ss.desc = format_caption(tags[sid])
+                    st.pills("Ya yahan se label chunein", list(tags), key="lab_pick",
+                             format_func=lambda i: tags[i], on_change=choose)
+                    with st.expander("✏️ Labels edit karein"):
+                        for lab in list(ss.labels):
+                            i = lab["id"]
+                            lab["tag"] = st.text_input("Text", lab["tag"], key=f"tag{i}")
+                            lab["x"] = st.slider("Teer left / right", 0, 100, lab["x"], key=f"x{i}")
+                            lab["y"] = st.slider("Teer up / down", 0, 100, lab["y"], key=f"y{i}")
+                            if st.button("🗑️ Delete", key=f"del{i}"):
+                                ss.labels.remove(lab)
+                                if ss.selected == i:
+                                    ss.selected = None
+                                ss.lab_pick = None
+                                st.rerun()
+                            st.divider()
+
+        if file:
+            st.markdown('<div class="sec">3 · Description</div>', unsafe_allow_html=True)
+            with st.container(border=True, key="card_desc"):
+                def magic():
+                    raw = ss.desc
+                    if not raw.strip():
+                        ss.msg = ("warning", "Pehle kuch likhein")
+                        return
+                    ss.msg = None
+                    try:
+                        raw = ai_fix(raw)
+                    except Exception as e:
+                        ss.msg = ("info", f"AI ke baghair sirf rules lagaye hain. ({e})")
+                    ss.desc = format_caption(raw)
+
+                st.text_area("Description", key="desc", height=90,
+                             placeholder="Label par tap karein ya yahan likhein (compac, brick work...)")
+                st.button("🪄 Magic Auto-Fix", on_click=magic, use_container_width=True)
+                if ss.msg:
+                    getattr(st, ss.msg[0])(ss.msg[1])
+                caption = format_caption(ss.desc, sector, path, side)
+                if caption:
+                    st.markdown("**Official Caption**")
+                    st.code(caption, language=None, wrap_lines=True)
+
+            st.markdown('<div class="sec">4 · Save and Share</div>', unsafe_allow_html=True)
+            with st.container(border=True, key="card_share"):
+                full, _ = render(img, ss.labels, None, prof)
+                jpg = to_jpg(full)
+                one = {"module": module, "caption": caption or " ", "image": jpg}
+                c1, c2 = st.columns(2)
+                c1.download_button("🖼️ Save Picture", jpg, "sitetag.jpg", "image/jpeg",
+                                   use_container_width=True)
+                c2.download_button("📄 Save PDF", make_pdf([one], prof), "sitetag.pdf",
+                                   "application/pdf", use_container_width=True,
+                                   disabled=not caption)
+                share_button("📤 Share Picture (WhatsApp, Telegram, Email...)", "sitetag.jpg",
+                             "image/jpeg", to_jpg(full, 88, 1800), caption)
+                if caption:
+                    with st.container(key="wa"):
+                        st.link_button("📲 WhatsApp (sirf caption)",
+                                       "https://wa.me/?text=" + quote(caption),
+                                       use_container_width=True)
+
+                def add_report(mod, cap, data):
+                    ss.reports.append({"module": mod, "caption": cap, "image": data})
+                    ss.labels, ss.selected, ss.photo_id, ss.lab_pick = [], None, None, None
+                    ss.last_click, ss.desc = None, ""
+                    ss.widget_n += 1
+                    ss.flash = "Report save ho gayi"
+
+                st.button("✅ Add to Today's Reports", type="primary", use_container_width=True,
+                          disabled=not caption, on_click=add_report,
+                          args=(module, caption, jpg))
+
+    # --------------------------------------------------------- SAVED REPORTS
+    with tab_rep:
+        if not ss.reports:
+            st.info("Abhi koi report nahi. Browser refresh karne se list khali ho jati hai.")
+        else:
+            st.warning("Refresh se pehle PDF download kar lein")
+            chosen = []
+            for n, r in enumerate(ss.reports):
+                with st.container(border=True, key=f"card_rep{n}"):
+                    st.image(r["image"], use_container_width=True)
+                    if st.checkbox(r["caption"], value=True, key=f"pick{n}"):
+                        chosen.append(r)
+                    if st.button("🗑️ Remove", key=f"rm{n}"):
+                        ss.reports.pop(n)
+                        st.rerun()
+            if chosen:
+                pdf = make_pdf(chosen, get_profile())
+                name = f"SiteTag_{now():%Y-%m-%d}.pdf"
+                st.download_button("📄 Generate Daily PDF Report", pdf, name, "application/pdf",
+                                   type="primary", use_container_width=True)
+                share_button("📤 Share PDF", name, "application/pdf", pdf)
+
+    # --------------------------------------------------------------- PROFILE
+    with tab_prof:
+        st.markdown('<div class="sec">Aap ka profile</div>', unsafe_allow_html=True)
+        with st.container(border=True, key="card_prof"):
+            st.text_input("Naam", key="p_name", placeholder="Engr. Ali Khan")
+            st.text_input("Designation", key="p_desig", placeholder="Site Engineer")
+            st.text_input("Company", key="p_company", placeholder="ABC Construction")
+            st.text_input("Project", key="p_project", placeholder="Citi Housing Kharian")
+            logo = st.file_uploader("Logo (optional)", type=["png", "jpg", "jpeg"],
+                                    key=f"logo{ss.logo_n}")
+            if logo:
+                lg = Image.open(logo).convert("RGBA")
+                lg.thumbnail((400, 400))
+                buf = io.BytesIO()
+                lg.save(buf, "PNG")
+                ss.p_logo = buf.getvalue()
+            if ss.p_logo:
+                st.image(ss.p_logo, width=90)
+
+                def drop_logo():
+                    ss.p_logo = None
+                    ss.logo_n += 1
+                st.button("Logo hata dein", on_click=drop_logo)
+            st.toggle("Picture par profile aur date lagayein", key="p_stamp")
+            st.caption("Ye detail Save Picture, Share aur PDF teeno mein aati hai. "
+                       "Is page ka link bookmark kar lein to naam aur company yaad rahenge, "
+                       "logo har dafa dobara lagana hoga.")
+        for k, sk in (("pn", "p_name"), ("pd", "p_desig"), ("pc", "p_company"),
+                      ("pp", "p_project")):
+            v = ss[sk].strip()
+            if v and qp.get(k) != v:
+                qp[k] = v
+            elif not v and k in qp:
+                del qp[k]
+
+
+if __name__ == "__main__":
+    main()
