@@ -443,14 +443,115 @@ def make_pdf(reports, prof):
     return buf.getvalue()
 
 
+# ---------------------------------------------------------- LOGO AND ICONS
+NAVY, AMBER = "#0F172A", "#F59E0B"
+TAG_PATH = ("M3 4.5A1.5 1.5 0 0 1 4.5 3h6.2a1.5 1.5 0 0 1 1.06.44l8.3 8.3a1.5 1.5 0 0 1 0 2.12"
+            "l-6.2 6.2a1.5 1.5 0 0 1-2.12 0l-8.3-8.3A1.5 1.5 0 0 1 3 10.7z")
+
+
+def _gear_path():
+    pts = []
+    for k in range(8):
+        base = k * math.pi / 4
+        for off, r in ((-0.30, 7.4), (-0.17, 9.4), (0.17, 9.4), (0.30, 7.4)):
+            a = base + off
+            pts.append(f"{12 + r * math.cos(a):.2f} {12 + r * math.sin(a):.2f}")
+    return "M" + "L".join(pts) + "z"
+
+
+# name: (main strokes in navy, accent strokes in amber)
+ICONS = {
+    "location": ('<path d="M12 21.2s-6.6-5.6-6.6-11.2a6.6 6.6 0 0 1 13.2 0c0 5.6-6.6 11.2-6.6 11.2z"/>',
+                 '<circle cx="12" cy="10" r="2.5"/>'),
+    "camera": ('<path d="M4 8h3l1.5-2.2h7L17 8h3a1 1 0 0 1 1 1v9.2a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/>',
+               '<circle cx="12" cy="13.3" r="3.4"/>'),
+    "ai": ('<path d="M10 4.5l1.7 4.6 4.6 1.7-4.6 1.7-1.7 4.6-1.7-4.6-4.6-1.7 4.6-1.7z"/>',
+           '<path d="M18.2 14.2l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z"/>'
+           '<path d="M18 3v3.4M16.3 4.7h3.4"/>'),
+    "tag": ('<path d="' + TAG_PATH + '"/>',
+            '<circle cx="7.6" cy="7.6" r="1.3"/><path d="M18.5 17v4.4M16.3 19.2h4.4"/>'),
+    "fix": ('<path d="M14 6.2l3.8 3.8-9.2 9.2a1.4 1.4 0 0 1-2 0l-1.8-1.8a1.4 1.4 0 0 1 0-2z"/>',
+            '<path d="M18.5 3v3.2M16.9 4.6h3.2M7.2 3.8V6M6.1 4.9h2.2M19.6 14.4v2.4M18.4 15.6h2.4"/>'),
+    "description": ('<path d="M6.5 5.5h11a1.5 1.5 0 0 1 1.5 1.5v12.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19.5V7a1.5 1.5 0 0 1 1.5-1.5z"/>'
+                    '<path d="M9 3.5h6v4H9z"/>',
+                    '<path d="M8.6 12.2h6.8M8.6 15.8h4.4"/>'),
+    "photo": ('<path d="M4 4.5h16a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1z"/>'
+              '<path d="M3.3 17.6l5-4.3 3.6 3 3-2.5 5.8 4.3"/>',
+              '<path d="M12 6.8v5M9.8 9.8l2.2 2.2 2.2-2.2"/>'),
+    "pdf": ('<path d="M7 3h7l5 5v11.5a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 19.5v-15A1.5 1.5 0 0 1 7.5 3z"/>'
+            '<path d="M14 3v5h5"/>',
+            '<path d="M12.2 18v-5.600M9.9 14.600l2.3-2.3 2.3 2.3"/>'),
+    "share": ('<path d="M13 4.500H6.500A2.5 2.5 0 0 0 4 7v10.500A2.5 2.5 0 0 0 6.5 20h10.500a2.5 2.5 0 0 0 2.5-2.500V12"/>',
+              '<path d="M10.5 13.500L20 4M15 4h5v5"/>'),
+    "whatsapp": ('<path d="M3.6 20.400l1.3-4.300A8.6 8.6 0 1 1 8 19.300z"/>',
+                 '<path d="M9.3 8.900c0 3 2.8 5.8 5.8 5.800l1.2-1.3-2.1-1.1-.9.700c-1-.4-1.8-1.2-2.2-2.200l.7-.9-1.1-2.100z"/>'),
+    "report": ('<path d="M12 2.800l2.1 1.5 2.6-.1.9 2.4 2.1 1.5-.8 2.5.8 2.5-2.1 1.5-.9 2.4-2.6-.1L12 20.900l-2.1-1.5-2.6.1-.9-2.4-2.1-1.5.8-2.5-.8-2.5 2.1-1.5.9-2.4 2.6.1z"/>',
+               '<path d="M8.6 12.100l2.4 2.4 4.5-4.8"/>'),
+    "settings": ('<path d="' + _gear_path() + '"/>', '<circle cx="12" cy="12" r="3"/>'),
+}
+
+
+def icon_svg(name, main=NAVY, accent=AMBER, size=24, sw=2):
+    m, a = ICONS[name]
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="{size}" '
+            f'height="{size}" fill="none" stroke-linecap="round" stroke-linejoin="round" '
+            f'stroke-width="{sw}"><g stroke="{main}">{m}</g><g stroke="{accent}">{a}</g></svg>')
+
+
+def uri(svg):
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+
+
+def icon_uri(name, main=NAVY, accent=AMBER):
+    return uri(icon_svg(name, main, accent))
+
+
+def logo_svg(size=64):
+    grid = "".join(f"M{x} 3V21" for x in (7, 10, 13, 16, 19)) + "".join(
+        f"M3 {y}H21" for y in (7, 10, 13, 16, 19))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="{size}" height="{size}">'
+            f'<defs><clipPath id="t"><path d="{TAG_PATH}"/></clipPath></defs>'
+            f'<rect width="64" height="64" rx="16" fill="{NAVY}"/>'
+            f'<path d="M11 22v-7a4 4 0 0 1 4-4h7M42 11h7a4 4 0 0 1 4 4v7M53 42v7a4 4 0 0 1-4 4h-7'
+            f'M22 53h-7a4 4 0 0 1-4-4v-7" fill="none" stroke="{AMBER}" stroke-width="3.2" '
+            f'stroke-linecap="round" stroke-linejoin="round"/>'
+            f'<g transform="translate(14 14) scale(1.5)" fill="none" stroke-linecap="round" stroke-linejoin="round">'
+            f'<g clip-path="url(#t)"><path d="{grid}" stroke="{AMBER}" stroke-width=".55" opacity=".85"/></g>'
+            f'<path d="{TAG_PATH}" stroke="{AMBER}" stroke-width="1.75"/>'
+            f'<circle cx="7.6" cy="7.6" r="1.35" stroke="{AMBER}" stroke-width="1.4"/></g></svg>')
+
+
+def icon_css():
+    """CSS that puts the icons inside buttons (by widget key) and before headings."""
+    mono = lambda n, c=NAVY: icon_uri(n, c, c)
+    spec = (("b_ai", "ai", mono("ai")), ("b_tag", "tag", icon_uri("tag")),
+            ("b_fix", "fix", icon_uri("fix")), ("b_photo", "photo", icon_uri("photo")),
+            ("b_pdf", "pdf", icon_uri("pdf")), ("b_report", "report", mono("report")),
+            ("b_daypdf", "pdf", mono("pdf")), ("wa", "whatsapp", mono("whatsapp", "#FFFFFF")))
+    out = []
+    for key, _, u in spec:
+        out.append(f'.st-key-{key} button p::before,.st-key-{key} a p::before{{content:"";'
+                   f'display:inline-block;width:20px;height:20px;margin-right:8px;vertical-align:-4px;'
+                   f'background:url("{u}") center/contain no-repeat}}')
+    for name in ICONS:
+        out.append(f'.ic-{name}::before{{content:"";display:inline-block;width:18px;height:18px;'
+                   f'margin-right:7px;vertical-align:-4px;'
+                   f'background:url("{icon_uri(name)}") center/contain no-repeat}}')
+    return "\n".join(out)
+
+
+LOGO_PNG = "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAe0klEQVR42u2de5Bc9XXnP+d3bz+nu0dIoxmNJCA4FkgDQrwTwCAMxmbJGhsjOTZPi4cgseOy185mndoKqbhqN2tvhfUmJljG5i28FviVqvgVsAE7jhFg2TKjBxgjHpKm9ZyemX7e+zv7x73d0zMaCU13z6iF5ld1a6rUV933/s73dx7f3/mdI7RuCCx34Cmv/h87e04+SXHOE+VMhVNFZBHKHBWNCyRAHI7pob5CQVSKCHtUdatAvwovCPbZwYEtr469f7kLT/mAtkhorfiOlQbW+dV/SM3te5cx+kFBLlQ41Yikqz+laPjoyswYN40CUhOJYlVzAi8q/Nxavju8q/9no/evdGCdbXYimwTASqcq+PT8xXOMZ25SkRtEOEPEgCqqCqgFVRCp+02ZEfpYVTD6tzpXYkQERFC1qLJBVB/SKPfn3ujfO14G0wkAEz6wpnpP7nKs8wmQW8U4CwKhWwX1QUz4GzPCbhwUGiwgcUSMIIJa/02Qe23e/8ehoc176ubYTvYHGrC/y13Y5gf2/dRbRM2jxrhXARnU90cBMiP8FploGZ1Ltai1iOkUYy7B5aPxVHeuNLLrhQAoKx3o1ynUAIG6Sc3u6zMR7jZilgc23XqhMzcj7GnTDOojxhUEq/YpW+HPh/f290/WJMjkkIhNz118ozHm/4qYTlV/RvBtAAQRx1W1g9bqXwzt2vRQvYluhQmouaWZnlP/wTHu/wKNg/VB3BnhH/HQwYSySBjjXh3tmNtZGtn1g8M1v85hCt90dvc9YBzn9mDV1+zSzGgPHJiqNjDGuTCa7HpHaWTX90INIG/lzR9C+HcKQKan73FxnBvUehVgZtW3r8PoqvUqxnFuzPQsWVcnQ5msD1Bj9TLdS+43jntTIHyJzMzzUeEaVMS4Eet79+eym1Ydij08mAlwYZuX6e77onHcP58R/lGnDBzUVozjnh1Nzk6WRp7/URi+28PRAA7gZ3qWfNiI+/9U/QowI/yjc3gijqv4Hx7c2b+uKttDAcAA2tm96CSVyPMikkF1hsw5eocNaGTNCd5ZgwNbXx3PGJoJNIIq7leNOLNQqzPCP6qHQa0acWapOvdOFBWYsSwf/qzuJdcbx71U1fNmtmrfHv6AqucZx7000913XWACVjrjTYAA0tm5tJO4vxGR+eE2nmk5sd0CfWLbdCfZtODdVKdko9wiIqq6XYrO0sHBjfurP+cGf4OQT2OVTxgTWaDW80KWryXDCWFU8aHiCdY2/pJGIBFRRNoHCEYCweXL0vAzCWAMRBwlEq5P37bUFHjGuAtsrPIJ4PPVPYOag9fZuayTeHkTmJ7gdZpf/dUVMVg0oDA37dOd8skkLK6Z3Exp+H0jJUP/zgjWCvGIHnEQGIFiRTBG6ZtXoSNmsTp5x8mzQq5gyA477BpyEIFM3LZS49lA/9oBUy4t3rfvlVwY7wer38ZKqxwTmafW81th+10DwyVBFd5/2gjXnjvMWSeU6OqwxCKKI429la/C+m0x7ljbxe/3REgcQRAYgUJFeMecCvdcu4tzTijjmMbfq1QRdo8Ynn8txtr1KX7wYhIRSMUUz7ZAC2B9Me48G9FVwP+B5W5VA0imZ8kGI+Y0VbWN5QmMVfn78oazjy/x+av2ckVfHgx4FcGzgZrUJmxkKu3z9ItJrrx7HhFzZJPLPAvf//hOLurLMxyu3IZNgIBrFDeiqIUf9Cf5m+/N5vnXYxyXtK0wCb6IGKt2Y25g05mABlz/nNPOEVefDadSmhX+3hHDR88Z5p7rdpFJWIYKgZSM1FLfmkuR0eB3Lrmrlw1vxOiITr8WMAIjZeHMhSV++ukdeKGCbfbd0FDlC6QTllzBcPvDc/nG8ylmd7QEBIGB8v1zB3dvfj6w845dKcZIkMbVnNrflzdcf94QD9+cJeYoubzBkUBgzU5QDZ0hmJw22I+svpdqa95NwvdyBHJ5Q8xRHrkly3XnDrEvb3BN81nIYoyo4cNVHkAEvSzw+xrf4jUCQyXhvBNL3HPtbsqeUPFlzANbDTzbaqjTyGUVUhmf9a9G2fhmlEREg0ef5qEaRCMbt0d5bluUdMavmbaGrnBu6jWZa4KoqewJ91y3m3NPLDFUkibDTTGoIsilgDidPaefpNi/AaJNJYoKWBUeuDHLop4K+bKMWaG+hURUScSVagqRI5O/EOHfX45zx9q57M07RJ0j5wMYgZInPPNynKXzyiw8zsc12tB7RV2IxxUDlL1RIYsE4XM6YTm5q8La9Wmcpl10FYXOeGr2o66qd74xToeqtY2Gfo6B/XnDNWcOc/EpBYbGqSprgxfYOhDlK8+k2fBGbNK2bEwYuCOCVTmiEUBVoyUiyqt7IvzJl3tZEoaBjWgk18CyhSVuvyjHyT0VhgsGY0Y/G8oblp9S4MrTRvj2hhSzGncKBbDGOB3WygWuoKePy0tv+FtXnjVygP6wFlIJyw9eTHLTA91kcw4Rt/GfGyWCtC2IIKvU+IjfvBlt+JkU4YnNCR5+Ns0DN2W54tT8GBBU3fOVZwUAaMUZBEFPc1XklGZMSlVFzU37nHV8Ca88qr6sQiyqvJSN8LEHuxksGLrSPr6Vpidd24gOrgo9GdWmZOIklMGCYdWD3TzzmTc5cY5HqRLMpyNBGH32CSW60j6F0MQ2Mw8qstigLAoBYRpd+RVfmJfxmJuyVOyoq28VIhFlzTMZBgYd0nFLxQ94gGaudh3NvlfFF9Jxy85BhzU/yxCpD28FKlaYm/LpzfhUfGkm6gjicmWREeG4ZleTbyETV2KRsTSoEVBP+O32KK4bOIkz461AJLgO/HZ7FK13BsNIIeYqmXjzfEAQ9DHLqGqyFQbFMRo8rI7VDp4NPGXQtlLb7ToCwSjFiuD5Y12qKgHmGm1J5COqSSPQ0QoGcGZwlGUQKwopF2nPZE+RwITIFBwkF9rfn5ieOZaI244P5hgoezBcCnyVlh5BCSMI11VSMa2B4VgdbtsdhZVgP2HBLI9rzhxh6fwysxK2Fg83Ozwf3tjv8szLcf7j93Es0BHVViZfzACgGQTkioZbL8jx36/czwldlSn7Kb8iPLk1zqfXdbFpIMpxCduKPfcZADS1mVQU/v4De/jsf9pPpSTkRoJj8dJiL0ARjCiX9xX4yae3c9193fx4U5I5KYvnc4ylDbcDCsNt5FsvHOKzV+5jaNhQ8oKdxLfKHDKhsziZe9wwZM3lDcclLY+vHuB9fXn2DJtaPt6MBphGb7/kCQtnefz1+/ZRLppaBKAKUVeJHIJiLZcDDEej9tD3KERjQTZqvmhQhYiBQlmIRZR1tw2wck0PP9yUpCtlqfgzAJi+zJqScM2ZBY7v8siFO4kabrK8usflmd8lJiSRVOGSRQUUeOql1ITpWNV7EHhiS4rulM8VfQUwwR6Ga6BUCUDwzdUDrFjTc0yZA7cdPH9VOLW3jJq6TSRXeW2vy/v+qZffZaMY50AmUX34zp/tQIFbHpw7YSpr/T2rH54LCh89b5iv35jFdcALk1ZKnhB3lceOMRC47VAGSwwcl7SIjgIiElWeeTnO77JRujMe3gQ7iJ4PkTAhJJO0uA4Hv0chk7BEXXh0fYqKLzy0KkvE0SBzSQJNEI8cWyAw7UT+TJQqbRzFs4JvmfA6QCvoxPdouGlV8aEr7fPYCx1c//VuLMFhDF85QBNcviRwDF1nBgCHp8oPtsKb3Rw5VEImwTZqLm/Ylzfky1JzIg82Kr7QlbY8/qsObvh6zxgQONIeIJiq+ZwSABiBgic1mrU+0RENDk8YaXnxPHIFQ8XCvLTHdX80xEfOHua0+WUKZWFkXE7igSCgBoKb7uumbINntFUQVAIQrLttgMsXTy8IpnM+TauyY3+7Pcr6bTFSGT946DB799lXY2zc3rrs3erKyFeET146yPl/WOLsE8s8fHOWtbcM8PR/2c53/2wnZy4skyuYQyZQVnyYnbJ8+9cdPL0lTjKmtfCzGh0kI8q61dMHgumeT9MKJ85IoFZve2QuT/cna8TLU/1JVq+dixeuLm1itUvdXsFISfji1Xv40nW7yMQsZU8YKpjgAArwvlPz/PCT27l4USEAgTnId4U5ix0xpegJm3e4lLwgJKz6BMVpBsFUz+eURAH12bFX/lMvp84vA/Di9mjts0Z23KyC9YWyHziBxijDecPHL8nxyfcOkss5Yar4aGVEqzA4YkjFlQduynLBFxdQqAhRRyn5MmEx3YofPOOGN2I89Ms0D67KknBDn2AcCFau6eHHm6c2Opiq+ZxwgXX29CmtPiZdCQxU8jCOcVfPEX7t+l2seleOoZEgEzZi4PV9Dr95MxKsOK0moArvemeRdFzx/dGTNILimNHcOl+D39/wRpSKDzE3+D45yKpbOMvHiLJpZ5Qzjy+xuLdCvhQwhkaCzKZ4RMlXhBVrevi3zVMfIjYyn0c0DKyejOmIKh1Rra3IVlHGFV/oTvt0xu0Y4b+21+E7v07yrQ1Jtu11cRytRQcnzvaCwyN6ePl4mbhl4/Yo//LrZC1vYLw5eOy2AS47pTDl5mAq53NKiaBmH9JaiCYsP30pxa0PdpNOBop7KG9Ycc4Q37xtgJInwbk2glV+29pucgXDR84Z5tFbByiVDZGI5c39EXYPG4oVYcXXgtPEE5mAb63eiQLXrJkXrPSy4eplwzxYTxZVQRBVHl+9k2vWzOOJLYkp1wRTmbDS1uVejYBxlGh4GUcx9cWL67iAoaKBkmF+p3dgkeNQg8Tqvqv+ioUaQwjucQQ6E5bHXkgdwBOMB8F0aIJjggl8i44J2HBncGs2wnBx1LNXhWULy3zojBE+ecU+PnfFforlwCUUV3lpV4T9eQfXOfSh1PG/51sOTha9jUBgjp58+cD77d8R5ZmX4yQTFt8GEcKJsz0eW72TL/3pbtKxwDmslrNe90JHwyr0kGTRQUBwtOUTmKOxLvZff28Ou3MOmYQf8vtCruAwOOJQ8oIIINPp843/SPHtX6XoTDR+kOKtyKIqCB5bvZNLTymw+yjTBOYo6ZlSy97tiAYs2dX3zOP3uyMkokH4l4pZ0nFLJumT6bA89EyGOx6dS8TVg5NKHFhUv1GyqCPUBJceZebAtLvarxJBZT8oOFGoCImI5Wcvx7nwf89nw+tRhorCr9+I8sLrUR79ZYqr757HTQ90B9rAaq0sXanuu+qvki8123+we/JlqZFF19/XzWDRYIQxPsHRCIKWEkE0UVDqcIig8f+v6AkLOj1cB7JDBqvCYEgHd8ZtzXlcOCuI0d7Yf2gi6HDuORyyaKQsXLNmHk9OQ4h4zPkA1B1IjThK1A3UdNkL6OJZCcushMUyNUfID4csqmmCk9vfMWzLk0FVIujJrWlWP9RFOjnxwY16AufD986bUOXW37Piq/MmFMZk7zkcsqgjpjx2+wDXfKWHn2xtX03QNhrggCxche60BybID4y8BYETPUySp1X3vCVZVBZSMcvjtw/w7pML7BtpRYWvtyEAJGwsuzPnjmH38kXDe/vyrDhzhN1Dppb791YEznTeU08WXT8RWRSC4LHVA5x7YpFcHYE1A4C6yXQd+PkrMaw3msqlGjzc/Tdl+cCyAATt6FVXyaJvTUAWVTXBcUnLfTfu4rhkWNlDZgAwxplLxSzPvJTgqa0JUonAVlaTIlyjrL0lywfPGGHPUHs6VAeSRcFhVhueesoVDEuOL3HrhTmGihLkMMwAYOxWryp86rEusjmHZFgc2REo+4IjytpbBrgmNAfVDaC3InCm8556smjT9gj5UuAQ2rB6il82rDhzhEybHUI17UL4JGPKizui/Om9PQyVDPFIAAI31AQGeOjmLCvOGmGwYPCVwyJwpvOefDmghZ9/LcbnvjubaMTWSsh6nnDCbI/ejEe5jczAESeCxsSkDuwZNrz75ALfun2AjqilWAlWkq8QcRXPE57cEqfoBckZvZ2tI3ladY9V2DHocNni4qhjG6abL79rPlsGIke8yGVbEkGeD3NSlp9sTXDNmh5GylLTBI4Eq0gE3r8sz9L5ZXJFgxFtu30LVTj7hFJwxrGuuHWhEjSFaFVC59uSCKqC4MktCa5ZM4/HV++kIxpUzarm/OVLhrkZy8PPprnhj4bIxG3LSJ5G7tGa4JX7b8xy/kkl4pFAawnBX9dVtgxE2JFziEfap2JaW1LB40FQ1QR+qAmsBlz/w6uynLGwVLO900kEjfnMDS7PCl0pn+Pn+GOErArGVR55NlWr/DnjBDYIgqo5KFWEmKss7vVIRJThkmDM9JNF1dS1fSOGT106yEWLSoyURmuaVHzIpCxP/DbJ2vXppnITjrnNoPEgyNeBoJoenS8JF59S5OplI+yd5o2XaqevvcOGz16+ny9cs4eKL2OKZHYmLZvejHLLw3OxLWqbd0ztBh4MBL6lxrhFjfLgqmyNJ5gOEEi1Pc6w4S8v388XV+xhpGhQG0yqZ4Pj6Jt3Rrjqn+exI+e0jed/1G0HV0HwxAQgcMbwBAN8KASBO5VkkQTXnmHDX753P19YsYfh4mhfpEoo/C0DEa7651627Y0EuYp2ZjOo5SDwxoHg4VVZrj5zhP0Fg50CsqhKXw8Vhf/63kDtDxcNMoHw3393L6/ujZCJt28JurYigiZDFl12SoHHV+8kGYaIVbIo6irlkCwqeUF00JtpHckjwJasS1fK8u6Ti5Q8qWUEHSD8Pe0t/KMyI6heE6z4ag/5yjhNEJZYv2pZnlN7yyHxoi2x+YQx/bv+sMR7lhQpVGT0NO9RKPyjUgOM1wSXL86zbvUAychYsshIcKjy+q9387HzA7Log185vGyfg5E8992Y5cJ3lOiIKtGIjvH2j0bhT5kGOJzija3SBD/enGTlmlFNUE8WzUpY1t6SZdmCEoUwfz8yCZInMo7k6U75LJztE42M3j8dwp/K+TStFrwQdNQcKUutHep0g6CeLIq7ypL5FWJuQBa5kyCLpI7k+cxl+3nXohLDRRnTNjaTsGydIuFPx3yaVnfRrvjCGQvLnLGwTMWXoLP2NIMgFoLAyOjewcUnF7nq9MMvB1tP8vy39+3jf35oL5VwM0qmSfjTMZ9uK7ton1TXRRvgudemp8v3GBB8tYfHVg8QjyglT2rmIO4qD6/Kcq12890NHXSlD14OdiLhDxdMbQVWxgn/lT0ROlss/OmaT9OqhA7XKF+5djcX9xVq3Tgu7stzz0d345ipZ8BqINiUZMWaHopesFdQLf1W9sLMopuzfOCMQ5BFIclzpIQ/3fNpWoXWvt4y555YrLVQF4HhIYfz/qBIX2+55aXiJgOCerKoCoKJyKLArgtDJeFzVxwZ4U/3fLasSFQqFhzS9O3YFWUMpKexvft4ENSbg2p6WdRVHrwpWyOLOqJBZpEq3HdDlu60z/JFRfLF6RX+kZhP09J2Z5OoeHlENUEdWbR0fpk9IwbPDyb+oncWuHTxxCTPS9mpF/50z+dRezbwcEDQFYLgw2t6ake6x24lG7rSlp+/kmBgyGHBLI9kNKhDWA3BjoTwZ6hgWnhoI2X54aYgOqid6w81gSqkY8o91+7i0lOKzO5Q4iHJUx/nV4X/u91vL+G/7QEwBgT9Y0FQ1QSeJdjKDQVeVb2e//YX/jEBgIlAUPSC07sVX2p5+1rngFV8IZMadfjersI/ZgBQBcGcDsuPNiX5z1+exyu7XTozHh0xxXUCZ881QQv4zozHz1+Kc+WXe3nlbSz8tq0PMGWOoQ06k/zi9wkuuWs+N18wxJWn5jlpjkc8Yil5wuv7Izy6PsW9P8tQCtu5v537CR5TAIBqq3vLYMHw+X89jn94YhY9aY9M3DJcMgwMOQwVDZm4JRF5+3cUPeYAUAWB6wQmwQ9rE2wfDMxAxFFmd1isPTZ6Ch+TAKgSLV4o4KirNUew2nOImcaRxxYYjtUG4gbVygwEjlnkV4wi+bpkmJlxjIg+KLQvI0aEfLONyCTs8WfH9TTTsERK1A0+aLdjUe04RAANdixrx8vrJtrqgTuETfxWwajq/mYFYwzkikLJG3v23SqIqyxdUMbzaKuz/O06HFE8H5YtKCPu6LZvdWeyVDEMFp2mq40FZXl0n0F4KcSTbbTKV9RRdgy6ZIcMEWfUozICXkW45YIh5qR8hkvB544ZzXRt5GrrBhcNXo4JQtChkqEr7XPzBTm8+qQPDT4fGDLsGHSIOE3VGAh0iPCyi+pmhKua8aAjDuwacli/LcY751XIl4PkCyNBmbRTeso8+LEsNz/YzUDOxXUUaVAbGAn6BrS6eVJLmjuVpeFnUhU8X+jp9Ljvhiwn91QYKQZ1k2tpYhFl/bYYu4cdZiWbP2YuyiYXzG/GHX5pWKWsez7FR84ZPiCDZaRouPK0PE9/5k3u/0WGDW9Ea2nOk+2nN1Iy9O+MYG2QAn6kQVDN3jVGOX1BmY6YDUzfJL+nI6osW1hm1fk5FvVUGC6MCr++oOY3X0i1wpeSYE5lo3T2nH6SamWjiHQ005pWwon4/sd3cMniArn82NKovoVEVHGjilbkoBm5bzV8FdZvm55s48lk737l2l2cc2IZp0HNFnFAIopXFgrj2t56NuiO/uSmBH9yd2+zJWY0WPwMGdGlAkhn95L1YpyzVa1tdIfQSKACly4o88SnthN1CBw/M67+f3hsq1EUq0Iq7fP0i0muvDvoAqZHeIPp+x/fyUV9+VoCZ6PvVZ2bej/HWoi4UPTgPV+az8Y3oySbywn0RYyj1v5yMNv/xyb4bX0ijD9ss4mMz70W445H5hJzLW6Yh1cPEteMnnhp6AqzY8/9gxKn9pbJH6GaO9XVf1pvmXNPLI1m7zb4XvVzUw8u11UirnLH2rk8/1qMVKxZjacayvqntXwAsXxTrVUQp9nVMCdpefS5FDfe341nhUxYE8e3raFcpa7sWjsUXnbMaKVTaUWHtDDO98N0NM8KN93fzTeeSzE72YqtaXHUWsXquioAZHD35l8p9rcS6C+/WRDM7rA8sj7NZXfN56dbE6QTlnTSEnO11uO30cuGXbTXvxpl45ut66LdaJfvjdujPLctSjrj1zp9NnoZgtL46aQlnbD8dGuCy+6azyPrU8zuaElegi8iKHbj4O7NvyJY8ctd2ObHO7riYtwrUKtBb67mJqcjqry2z+Ubz6V54bUYaJBtk4oFKs0RGroQ4d9fjnPH2rnszTtBW9gjGAGUPOGZl+MsnVdm4XE+rmnw3UxwKOWN/S4/3pTkzn+Zzd/962y25xxmJVqVl6AqxjHW+n9fHtn9C1ju1k5GdXYu6yRW3oKYuWFqpGlVfJwLky7npn2OP84j1UCoNCYM3BHBanuFgY5Rlsyr0BGzk9ZI1XcbLhle3+eyayiwxJm4bSXfUU2Iz1KMLh4c/PVgXey/3IWnvPTcJX/ruO6daj0PxG2lnYQgL6/sSVMv1K5EkNUACM2+W9TV2unl1uYlqCfGda1fuTOX3fx3VZlLfXGszMK+WVJhIyK9aGu0wAG1dKW9myk3C4Q2zU2wiAiqO7TA0lyuf3/V9TCjWmil5N7o3yuqfyVipJmQ8FCqrsoFNHPRzn0Om7ym5vXUihgR1b/K5fr3wspaJvx4zDqAn+le8oQxzqWqvt9saDgzjvRQX8R1rPpP5Ab631OV8cHOBQSd1sXeomr3IUYa3SWcGe2hlBAjqnav4N860dlSc6CniBkc2PIq1t4alF+eAcDRDADBGKx/2+DAlldDedvxKn8CU73cLeWffzHS0RU14i4HvzJjCo461V8RiUR89f9HLrvpy1W+hwls/gRjm8Jytzzy3L9Fk3NOMI57DmpnQHA0Cd+4EWv9rw1l+z8Vhnz+ZM4GavAf7jS5bP+t1la+I8aNgHozk9v2wvcC4XvfymX7b4M7TSh8PVQF1LdqgyOZ7iX3Gsf9mFrfCzXHTIpn22X64otxXOt79+eym25l4lKIh2MCDvzy0sju70RTXR1GzEWgAuo3u2cwM1oX6oEYEWOstV/IZTd9YhwwaBYAApjS8K4fRZNdL4twmYiTAOuF3N6MNjhiq159EcdVdL+q3pLL9t9VZ9q1VfUBNAgfVjq5bP8jfkXOV7VPi7guIhL6Bjojj2kVvIeIiLiutfZpW5ELctn+tbDSCUM9nUwV9EmMYBMBoLO7bzUid4ox81UtqPVDjTBjGqaK2EEVMY6IQa3djurfDmb7vzpeNkyyDD4NVBZRQDt63tHtEv8L4GYxznxUUbUEWqEGhhkT0cT2SZhv5IoE6Udq/e3A1z2K/zgy8Eq2voUxDfZBaHCsdGCdD5DqPbnL8ZyPqTHXiXCGiAmyDVXDXMNa0lS9zzADjLG2OvTYtVq01khYJlStRWGDWPuI7/r3D+/Yunu8DGiiEQbN7fKuNPUPkenpO0/g/QrLQU8XMZ2jpwC01k51xm2om0KpCkNqs6Rq94NsFHhKRb6X2/ni+nGLzzY7idLat1jujLdBs2YtOdHG+GNFlhrlnQqLgDkCKdA0ItFj/Ih2GWRIYRjYI/CSFV4WdKNTll/s29f/2gQ+mN+q1fP/ARqz66QEToiSAAAAAElFTkSuQmCC"
+
+
 # ------------------------------------------------------------------- SHARE
 SHARE_HTML = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><style>
 body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif}
-button{width:100%;height:50px;border:0;border-radius:16px;background:__BG__;color:__FG__;
+button{display:flex;align-items:center;justify-content:center;gap:9px;
+width:100%;height:50px;border:0;border-radius:16px;background:__BG__;color:__FG__;
 font-size:16px;font-weight:600;box-shadow:0 6px 16px rgba(15,23,42,.14);cursor:pointer}
 button:active{transform:scale(.98)}#m{font-size:12px;color:#475569;margin-top:6px;text-align:center}
-</style></head><body><button id="b">__LABEL__</button><div id="m"></div><script>
+</style></head><body><button id="b">__ICON__<span>__LABEL__</span></button><div id="m"></div><script>
 const B64="__B64__",NAME=__NAME__,MIME=__MIME__,TEXT=__TEXT__;
 const btn=document.getElementById('b'),msg=document.getElementById('m');
 function mk(){const s=atob(B64),a=new Uint8Array(s.length);
@@ -459,7 +560,7 @@ function save(f){const u=URL.createObjectURL(f),a=document.createElement('a');
 a.href=u;a.download=NAME;a.click();}
 btn.onclick=async()=>{msg.textContent='';const f=mk(),d={files:[f],title:NAME,text:TEXT};
 try{
- if(navigator.canShare&&navigator.canShare(d)){await navigator.share(d);msg.textContent='Share ho gayi';}
+ if(navigator.canShare&&navigator.canShare(d)){await navigator.share(d);msg.textContent='Shared successfully';}
  else if(navigator.share){await navigator.share({title:NAME,text:TEXT});
   msg.textContent='Only the caption can be shared in this browser. Save the photo to attach it manually.';}
  else{save(f);msg.textContent='Sharing is not supported in this browser. The file has been downloaded.';}
@@ -471,10 +572,11 @@ try{
 </script></body></html>"""
 
 
-def share_html(label, filename, mime, data, text="", bg="#F59E0B", fg="#0F172A"):
+def share_html(label, filename, mime, data, text="", bg="#F59E0B", fg="#0F172A", icon="share"):
     def js(v):
         return json.dumps(v).replace("</", "<\\/")
-    return (SHARE_HTML.replace("__LABEL__", escape(label)).replace("__BG__", bg)
+    return (SHARE_HTML.replace("__ICON__", icon_svg(icon, NAVY, NAVY, 22) if icon else "")
+            .replace("__LABEL__", escape(label)).replace("__BG__", bg)
             .replace("__FG__", fg).replace("__B64__", base64.b64encode(data).decode())
             .replace("__NAME__", js(filename)).replace("__MIME__", js(mime))
             .replace("__TEXT__", js(text)))
@@ -495,9 +597,16 @@ CSS = """<style>
  radial-gradient(900px 520px at 0% -8%,#FDE7BE 0%,transparent 62%),
  radial-gradient(800px 480px at 100% 0%,#D7E5FF 0%,transparent 58%),#F5F7FB}
 header[data-testid="stHeader"]{background:transparent}
-.block-container{max-width:560px;padding:1rem 1rem 4rem}
-.hero{padding:6px 6px 14px}.hero b{font-size:34px;letter-spacing:-.8px;font-weight:700}
-.hero span{display:block;color:var(--sub);font-size:14px;margin-top:-2px}
+.block-container{max-width:560px;padding:3.4rem 1rem 4rem}
+.hero{display:flex;align-items:center;gap:14px;padding:6px 6px 16px}
+.hero img{width:58px;height:58px;border-radius:16px;box-shadow:0 10px 24px rgba(15,23,42,.28)}
+.hero b{display:block;font-size:36px;letter-spacing:-1.2px;font-weight:700;line-height:1.02}
+.hero b i{font-style:normal;color:var(--amber)}
+.hero span{display:block;color:var(--sub);font-size:13.5px;margin-top:4px}
+.side-h{font-size:22px;font-weight:700;margin:2px 0 12px;letter-spacing:-.3px}
+.side-h::before{width:24px!important;height:24px!important;vertical-align:-5px!important}
+[data-testid="stSidebar"]{background:rgba(255,255,255,.72);backdrop-filter:blur(26px) saturate(180%);
+ -webkit-backdrop-filter:blur(26px) saturate(180%)}
 .sec{font-size:12px;letter-spacing:.07em;font-weight:600;color:var(--sub);
  text-transform:uppercase;margin:18px 8px 6px}
 div[class*="st-key-card"]{background:rgba(255,255,255,.64);backdrop-filter:blur(26px) saturate(180%);
@@ -562,6 +671,11 @@ label:has(input[role="switch"])[data-selected="true"] > div:first-of-type{
 [data-testid="stCode"]{border-radius:16px}
 div[data-testid="stImageCoordinates"] img,iframe[title*="image_coordinates"]{border-radius:20px}
 </style>"""
+CSS = CSS.replace("</style>", icon_css() + "\n</style>")
+
+
+def sec(text, icon):
+    st.markdown(f'<div class="sec ic-{icon}">{text}</div>', unsafe_allow_html=True)
 
 
 def pick(label, key, options, hint, suffix=""):
@@ -589,8 +703,10 @@ def get_profile():
 
 
 def main():
-    st.set_page_config(page_title="SiteTag", page_icon="🏗️", layout="centered")
-    st.markdown(CSS + '<div class="hero"><b>SiteTag</b><span>Construction site reporting, simplified</span></div>',
+    st.set_page_config(page_title="SiteTag", layout="centered",
+                       page_icon=Image.open(io.BytesIO(base64.b64decode(LOGO_PNG))))
+    st.markdown(CSS + f'<div class="hero"><img src="{uri(logo_svg(64))}" alt="SiteTag">'
+                '<div><b>Site<i>Tag</i></b><span>Civil site reporting, simplified</span></div></div>',
                 unsafe_allow_html=True)
     ss = st.session_state
     for k, v in {"uid": 0, "labels": [], "reports": [], "desc": "", "photo_id": None,
@@ -603,7 +719,7 @@ def main():
 
     # Settings live in the side panel; profile is the first section.
     with st.sidebar:
-        st.markdown("## Settings")
+        st.markdown('<div class="side-h ic-settings">Settings</div>', unsafe_allow_html=True)
         with st.expander("Profile", expanded=True):
             st.caption("Add your profile photo first, then enter your details.")
             avatar_file = st.file_uploader("Profile photo", type=["jpg", "jpeg", "png", "webp"],
@@ -650,7 +766,7 @@ def main():
                                       default="Infrastructure", key="module",
                                       label_visibility="collapsed") or "Infrastructure"
 
-        st.markdown('<div class="sec">1 · Location</div>', unsafe_allow_html=True)
+        sec("Location", "location")
         with st.container(border=True, key="card_loc"):
             sector = pick("Sector / Block", "sector",
                           ["Sector A", "Sector B", "Sector C", "MB01"],
@@ -667,7 +783,7 @@ def main():
                             ["Ground Floor", "First Floor", "Second Floor", "Roof"],
                             "Enter a floor level")
 
-        st.markdown('<div class="sec">2 · Photo</div>', unsafe_allow_html=True)
+        sec("Photo", "camera")
         prof = get_profile()
         with st.container(border=True, key="card_photo"):
             source = st.segmented_control("Source", ["Gallery", "Camera"], default="Gallery",
@@ -686,7 +802,7 @@ def main():
                 pv.thumbnail((1000, 1000))
 
                 c1, c2 = st.columns(2)
-                if c1.button("✨ AI Auto-Label", type="primary", use_container_width=True):
+                if c1.button("AI Auto-Label", key="b_ai", type="primary", use_container_width=True):
                     try:
                         with st.spinner("Analyzing photo..."):
                             fresh = ai_labels(img)
@@ -694,7 +810,7 @@ def main():
                         ss.selected, ss.lab_pick = None, None
                     except Exception as e:
                         st.error(f"AI labeling failed. You can add labels manually. ({e})")
-                if c2.button("➕ Add Label", use_container_width=True):
+                if c2.button("Add Label", key="b_tag", use_container_width=True):
                     ss.labels.append(new_label("New Label", *SPOTS[len(ss.labels) % 4]))
 
                 shown, hits = render(pv, ss.labels, ss.selected, prof)
@@ -729,9 +845,9 @@ def main():
                         for lab in list(ss.labels):
                             i = lab["id"]
                             lab["tag"] = st.text_input("Text", lab["tag"], key=f"tag{i}")
-                            lab["x"] = st.slider("Teer left / right", 0, 100, lab["x"], key=f"x{i}")
-                            lab["y"] = st.slider("Teer up / down", 0, 100, lab["y"], key=f"y{i}")
-                            if st.button("🗑️ Delete", key=f"del{i}"):
+                            lab["x"] = st.slider("Arrow left / right", 0, 100, lab["x"], key=f"x{i}")
+                            lab["y"] = st.slider("Arrow up / down", 0, 100, lab["y"], key=f"y{i}")
+                            if st.button("Delete", key=f"del{i}"):
                                 ss.labels.remove(lab)
                                 if ss.selected == i:
                                     ss.selected = None
@@ -740,7 +856,7 @@ def main():
                             st.divider()
 
         if file:
-            st.markdown('<div class="sec">3 · Description</div>', unsafe_allow_html=True)
+            sec("Description", "description")
             with st.container(border=True, key="card_desc"):
                 def magic():
                     raw = ss.desc
@@ -756,7 +872,7 @@ def main():
 
                 st.text_area("Description", key="desc", height=90,
                              placeholder="Enter a work description or select a photo label")
-                st.button("🪄 Magic Auto-Fix", on_click=magic, use_container_width=True)
+                st.button("Magic Auto-Fix", key="b_fix", on_click=magic, use_container_width=True)
                 if ss.msg:
                     getattr(st, ss.msg[0])(ss.msg[1])
                 caption = format_caption(ss.desc, sector, path, side)
@@ -764,22 +880,22 @@ def main():
                     st.markdown("**Official Caption**")
                     st.code(caption, language=None, wrap_lines=True)
 
-            st.markdown('<div class="sec">4 · Save and Share</div>', unsafe_allow_html=True)
+            sec("Save and Share", "photo")
             with st.container(border=True, key="card_share"):
                 full, _ = render(img, ss.labels, None, prof)
                 jpg = to_jpg(full)
                 one = {"module": module, "caption": caption or " ", "image": jpg}
                 c1, c2 = st.columns(2)
-                c1.download_button("🖼️ Save Picture", jpg, "sitetag.jpg", "image/jpeg",
+                c1.download_button("Save Picture", jpg, "sitetag.jpg", "image/jpeg", key="b_photo",
                                    use_container_width=True)
-                c2.download_button("📄 Save PDF", make_pdf([one], prof if prof.get("photo") and ss.include_profile_pdf else {**prof, "photo": None}), "sitetag.pdf",
-                                   "application/pdf", use_container_width=True,
+                c2.download_button("Save PDF", key="b_pdf", data=make_pdf([one], prof if prof.get("photo") and ss.include_profile_pdf else {**prof, "photo": None}), file_name="sitetag.pdf",
+                                   mime="application/pdf", use_container_width=True,
                                    disabled=not caption)
-                share_button("📤 Share Picture (WhatsApp, Telegram, Email...)", "sitetag.jpg",
+                share_button("Share Picture", "sitetag.jpg",
                              "image/jpeg", to_jpg(full, 88, 1800), caption)
                 if caption:
                     with st.container(key="wa"):
-                        st.link_button("📲 Share caption on WhatsApp",
+                        st.link_button("Share caption on WhatsApp",
                                        "https://wa.me/?text=" + quote(caption),
                                        use_container_width=True)
 
@@ -790,7 +906,7 @@ def main():
                     ss.widget_n += 1
                     ss.flash = "Report saved successfully"
 
-                st.button("✅ Add to Today's Reports", type="primary", use_container_width=True,
+                st.button("Add to Today's Reports", key="b_report", type="primary", use_container_width=True,
                           disabled=not caption, on_click=add_report,
                           args=(module, caption, jpg))
 
@@ -806,15 +922,15 @@ def main():
                     st.image(r["image"], use_container_width=True)
                     if st.checkbox(r["caption"], value=True, key=f"pick{n}"):
                         chosen.append(r)
-                    if st.button("🗑️ Remove", key=f"rm{n}"):
+                    if st.button("Remove", key=f"rm{n}"):
                         ss.reports.pop(n)
                         st.rerun()
             if chosen:
                 pdf = make_pdf(chosen, (lambda p: p if p.get("photo") and ss.include_profile_pdf else {**p, "photo": None})(get_profile()))
                 name = f"SiteTag_{now():%Y-%m-%d}.pdf"
-                st.download_button("📄 Generate Daily PDF Report", pdf, name, "application/pdf",
+                st.download_button("Generate Daily PDF Report", pdf, name, "application/pdf", key="b_daypdf",
                                    type="primary", use_container_width=True)
-                share_button("📤 Share PDF", name, "application/pdf", pdf)
+                share_button("Share PDF", name, "application/pdf", pdf)
 
 
 
