@@ -4,3 +4,4 @@ pillow>=10.1
 rank-bm25>=0.2.2
 scikit-learn>=1.4
 reportlab>=4.0
+streamlit-image-coordinates>=0.4
