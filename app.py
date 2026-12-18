@@ -505,11 +505,34 @@ div[class*="st-key-card"]{background:rgba(255,255,255,.64);backdrop-filter:blur(
  -webkit-backdrop-filter:blur(26px) saturate(180%);border:1px solid rgba(255,255,255,.85)!important;
  border-radius:28px!important;box-shadow:0 12px 34px rgba(15,23,42,.08),inset 0 1px 0 #fff;padding:8px 6px}
 [data-testid="stWidgetLabel"] p{font-size:13px;font-weight:500;color:var(--sub)}
-.stTabs [data-baseweb="tab-list"]{background:rgba(118,118,128,.16);border-radius:15px;padding:3px;gap:0}
-.stTabs [data-baseweb="tab"]{flex:1;justify-content:center;height:38px;border-radius:12px;
- font-weight:600;color:#334155;padding:0 6px}
-.stTabs [aria-selected="true"]{background:#fff;color:var(--navy);box-shadow:0 2px 10px rgba(0,0,0,.12)}
-.stTabs [data-baseweb="tab-highlight"],.stTabs [data-baseweb="tab-border"]{display:none}
+[role="tablist"]{background:rgba(118,118,128,.16)!important;border-radius:15px;padding:3px;gap:0;
+ border:0!important;box-shadow:none!important}
+[role="tablist"]::after,[role="tablist"]::before{display:none!important}
+[role="tab"]{flex:1;justify-content:center;height:38px;border-radius:12px!important;font-weight:600;
+ color:#334155;padding:0 6px;border:0!important;background:transparent}
+[role="tab"][aria-selected="true"]{background:#fff;color:var(--navy);box-shadow:0 2px 10px rgba(0,0,0,.12)}
+[role="tab"] p{color:inherit}
+[role="tab"] > div:not([data-testid]){display:none!important}
+[data-baseweb="tab-highlight"],[data-baseweb="tab-border"]{display:none!important}
+[data-testid="stButtonGroup"] button{border-radius:999px!important;border:0!important;min-height:38px;
+ background:rgba(118,118,128,.14);color:var(--navy);font-weight:600;box-shadow:none}
+[data-testid="stButtonGroup"] button p{color:inherit}
+[data-testid="stButtonGroup"] button[aria-checked="true"],
+[data-testid="stButtonGroup"] button[data-selected="true"]{background:var(--navy)!important;
+ color:#fff!important}
+[data-testid="stButtonGroup"] button[aria-checked="true"] *,
+[data-testid="stButtonGroup"] button[data-selected="true"] *{color:#fff!important}
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"][aria-checked="true"],
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"][data-selected="true"]{
+ background:var(--amber)!important;color:var(--navy)!important;
+ box-shadow:0 4px 12px rgba(245,158,11,.35)}
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"][aria-checked="true"] *,
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"][data-selected="true"] *{
+ color:var(--navy)!important}
+[role="tab"]::after,[role="tab"]::before,[role="tablist"] + div::before{display:none!important;
+ background:transparent!important}
+label:has(input[role="switch"])[data-selected="true"] > div:first-of-type{
+ background:var(--amber)!important}
 [data-testid="stBaseButton-primary"],[data-testid="stBaseButton-secondary"],
 [data-testid="stDownloadButton"] button,[data-testid="stBaseButton-pills"],
 [data-testid="stBaseButton-pillsActive"]{border-radius:16px;font-weight:600;min-height:46px;
@@ -528,8 +551,12 @@ div[class*="st-key-card"]{background:rgba(255,255,255,.64);backdrop-filter:blur(
 [data-testid="stBaseButton-pillsActive"] p{color:#fff}
 .st-key-wa a{background:var(--green)!important;color:#fff!important;border:0!important;
  border-radius:16px;min-height:46px;font-weight:600;box-shadow:0 6px 16px rgba(16,185,129,.3)}
-.stTextInput input,.stTextArea textarea{background:rgba(118,118,128,.12)!important;border:0!important;
- border-radius:14px!important;color:var(--navy)}
+[data-testid="stTextInputRootElement"],[data-testid="stTextAreaRootElement"],
+[data-baseweb="input"],[data-baseweb="base-input"],[data-baseweb="textarea"]{
+ background:rgba(118,118,128,.12)!important;border:0!important;border-radius:14px!important;
+ box-shadow:none!important}
+.stTextInput input,.stTextArea textarea{background:transparent!important;border:0!important;
+ color:var(--navy)}
 [data-testid="stFileUploaderDropzone"]{background:rgba(118,118,128,.10);border:1px dashed rgba(15,23,42,.18);
  border-radius:18px}
 [data-testid="stExpander"]{border:0;background:rgba(118,118,128,.10);border-radius:16px}
@@ -567,12 +594,10 @@ def main():
     st.markdown(CSS + '<div class="hero"><b>SiteTag</b><span>Site photo se report, ek tap mein</span></div>',
                 unsafe_allow_html=True)
     ss = st.session_state
-    qp = st.query_params
     for k, v in {"uid": 0, "labels": [], "reports": [], "desc": "", "photo_id": None,
                  "widget_n": 0, "selected": None, "last_click": None, "msg": None,
                  "logo_n": 0, "p_logo": None, "p_stamp": True,
-                 "p_name": qp.get("pn", ""), "p_desig": qp.get("pd", ""),
-                 "p_company": qp.get("pc", ""), "p_project": qp.get("pp", "")}.items():
+                 "p_name": "", "p_desig": "", "p_company": "", "p_project": ""}.items():
         ss.setdefault(k, v)
     if "flash" in ss:
         st.success(ss.pop("flash"))
@@ -777,15 +802,7 @@ def main():
                 st.button("Logo hata dein", on_click=drop_logo)
             st.toggle("Picture par profile aur date lagayein", key="p_stamp")
             st.caption("Ye detail Save Picture, Share aur PDF teeno mein aati hai. "
-                       "Is page ka link bookmark kar lein to naam aur company yaad rahenge, "
-                       "logo har dafa dobara lagana hoga.")
-        for k, sk in (("pn", "p_name"), ("pd", "p_desig"), ("pc", "p_company"),
-                      ("pp", "p_project")):
-            v = ss[sk].strip()
-            if v and qp.get(k) != v:
-                qp[k] = v
-            elif not v and k in qp:
-                del qp[k]
+                       "Page refresh karne par profile dobara bharna hoga.")
 
 
 if __name__ == "__main__":
