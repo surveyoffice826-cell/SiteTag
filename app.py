@@ -34,7 +34,7 @@ def models():
 def groq_client():
     key = secret("GROQ_API_KEY")
     if not key:
-        raise RuntimeError("GROQ_API_KEY Secrets mein nahi hai")
+        raise RuntimeError("GROQ_API_KEY is missing from Streamlit Secrets")
     from groq import Groq
     return Groq(api_key=key, timeout=60)
 
@@ -217,7 +217,7 @@ def ai_labels(img):
     raw = re.sub(r"<think>.*?</think>", "", r.choices[0].message.content or "", flags=re.S)
     m = re.search(r"\[.*\]", raw, re.S)
     if not m:
-        raise ValueError("AI ne labels nahi diye, dobara try karein")
+        raise ValueError("AI did not return any labels. Please try again.")
     out = []
     for d in json.loads(m[0])[:4]:
         lab = new_label(str(d["tag"]).strip()[:30], d.get("x", 50), d.get("y", 50))
@@ -346,6 +346,7 @@ def fit(d, text, font, maxw):
 
 
 def stamp_profile(img, p):
+    """Add a compact author and date strip to the exported site photo."""
     base = img.convert("RGBA")
     w, h = base.size
     bh = bar_h(w)
@@ -357,24 +358,24 @@ def stamp_profile(img, p):
     s = max(10, int(bh * 0.30))
     fb, fr = get_font(s), get_font(int(s * 0.9), bold=False)
     x = int(bh * 0.28)
-    if p.get("logo"):
+    if p.get("photo"):
         try:
-            lg = Image.open(io.BytesIO(p["logo"])).convert("RGBA")
-            lg.thumbnail((int(bh * 0.78), int(bh * 0.78)))
-            ov.paste(lg, (x, top + (bh - lg.height) // 2), lg)
-            x += lg.width + int(s * 0.7)
+            avatar = Image.open(io.BytesIO(p["photo"])).convert("RGBA")
+            side = int(bh * 0.78)
+            avatar = ImageOps.fit(avatar, (side, side))
+            mask = Image.new("L", (side, side), 0)
+            ImageDraw.Draw(mask).ellipse((0, 0, side - 1, side - 1), fill=255)
+            ov.paste(avatar, (x, top + (bh - side) // 2), mask)
+            x += side + int(s * 0.7)
         except Exception:
             pass
     when = now().strftime("%d-%m-%Y  %H:%M")
     tw = d.textlength(when, font=fr)
-    maxw = w - x - tw - int(bh * 0.6)
-    who = ", ".join(v for v in (p["name"].strip(), p["desig"].strip()) if v)
-    lines = [(p["company"].strip(), fb),
-             (" | ".join(v for v in (p["project"].strip(), who) if v), fr)]
-    lines = [(t, f) for t, f in lines if t]
-    for k, (t, f) in enumerate(lines):
-        d.text((x, top + bh * (k + 1) / (len(lines) + 1)), fit(d, t, f, maxw),
-               font=f, fill=(255, 255, 255, 255), anchor="lm")
+    maxw = max(20, w - x - tw - int(bh * 0.6))
+    who = " | ".join(v for v in (p["name"].strip(), p["desig"].strip()) if v)
+    if who:
+        d.text((x, top + bh / 2), fit(d, who, fb, maxw), font=fb,
+               fill=(255, 255, 255, 255), anchor="lm")
     d.text((w - int(bh * 0.28), top + bh / 2), when, font=fr,
            fill=(253, 230, 138, 255), anchor="rm")
     return Image.alpha_composite(base, ov).convert("RGB")
@@ -414,18 +415,16 @@ def make_pdf(reports, prof):
     cap = ParagraphStyle("c", fontName="Helvetica-Bold", fontSize=10, leading=14,
                          alignment=1, spaceBefore=5, spaceAfter=14)
     story = []
-    if prof.get("logo"):
+    if prof.get("photo"):
         try:
-            iw, ih = Image.open(io.BytesIO(prof["logo"])).size
-            s = min(45 * mm / iw, 18 * mm / ih)
-            story += [RLImage(io.BytesIO(prof["logo"]), iw * s, ih * s), Spacer(1, 3 * mm)]
+            iw, ih = Image.open(io.BytesIO(prof["photo"])).size
+            scale = min(18 * mm / iw, 18 * mm / ih)
+            story += [RLImage(io.BytesIO(prof["photo"]), iw * scale, ih * scale), Spacer(1, 3 * mm)]
         except Exception:
             pass
-    story.append(Paragraph(escape(prof["company"].strip() or "Daily Progress Report"), title))
-    if prof["project"].strip():
-        story.append(Paragraph(escape(prof["project"].strip()), sub))
-    story.append(Paragraph(f"Daily Progress Report - {now():%d-%m-%Y}", sub))
-    who = ", ".join(v for v in (prof["name"].strip(), prof["desig"].strip()) if v)
+    story.append(Paragraph("SiteTag Daily Progress Report", title))
+    story.append(Paragraph(f"Report Date: {now():%d-%m-%Y}", sub))
+    who = " | ".join(v for v in (prof["name"].strip(), prof["desig"].strip()) if v)
     if who:
         story.append(Paragraph("Prepared by: " + escape(who), sub))
     for module in ("Infrastructure", "Structure"):
@@ -462,13 +461,13 @@ btn.onclick=async()=>{msg.textContent='';const f=mk(),d={files:[f],title:NAME,te
 try{
  if(navigator.canShare&&navigator.canShare(d)){await navigator.share(d);msg.textContent='Share ho gayi';}
  else if(navigator.share){await navigator.share({title:NAME,text:TEXT});
-  msg.textContent='Is browser se sirf caption share hua, photo Save se attach karein';}
- else{save(f);msg.textContent='Is browser mein share nahi hai, file download ho gayi';}
+  msg.textContent='Only the caption can be shared in this browser. Save the photo to attach it manually.';}
+ else{save(f);msg.textContent='Sharing is not supported in this browser. The file has been downloaded.';}
 }catch(e){
  if(e&&e.name==='AbortError')return;
  if(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')){save(f);
-  msg.textContent='Share allowed nahi, file download ho gayi';}
- else msg.textContent='Share nahi ho saka: '+(e&&e.message?e.message:e);}};
+  msg.textContent='Sharing permission was denied. The file has been downloaded.';}
+ else msg.textContent='Unable to share: '+(e&&e.message?e.message:e);}};
 </script></body></html>"""
 
 
@@ -585,25 +584,65 @@ def pick(label, key, options, hint, suffix=""):
 
 def get_profile():
     ss = st.session_state
-    return {"name": ss.p_name, "desig": ss.p_desig, "company": ss.p_company,
-            "project": ss.p_project, "logo": ss.p_logo, "stamp": ss.p_stamp}
+    return {"name": ss.p_name, "desig": ss.p_desig,
+            "photo": ss.p_photo, "stamp": ss.p_stamp}
 
 
 def main():
     st.set_page_config(page_title="SiteTag", page_icon="🏗️", layout="centered")
-    st.markdown(CSS + '<div class="hero"><b>SiteTag</b><span>Site photo se report, ek tap mein</span></div>',
+    st.markdown(CSS + '<div class="hero"><b>SiteTag</b><span>Construction site reporting, simplified</span></div>',
                 unsafe_allow_html=True)
     ss = st.session_state
     for k, v in {"uid": 0, "labels": [], "reports": [], "desc": "", "photo_id": None,
                  "widget_n": 0, "selected": None, "last_click": None, "msg": None,
-                 "logo_n": 0, "p_logo": None, "p_stamp": True,
-                 "p_name": "", "p_desig": "", "p_company": "", "p_project": ""}.items():
+                 "photo_n": 0, "p_photo": None, "p_stamp": True,
+                 "p_name": "", "p_desig": "", "include_profile_pdf": True}.items():
         ss.setdefault(k, v)
     if "flash" in ss:
         st.success(ss.pop("flash"))
 
-    tab_new, tab_rep, tab_prof = st.tabs(
-        ["Report", f"Saved ({len(ss.reports)})", "Profile"])
+    # Settings live in the side panel; profile is the first section.
+    with st.sidebar:
+        st.markdown("## Settings")
+        with st.expander("Profile", expanded=True):
+            st.caption("Add your profile photo first, then enter your details.")
+            avatar_file = st.file_uploader("Profile photo", type=["jpg", "jpeg", "png", "webp"],
+                                           key=f"profile_photo_{ss.photo_n}")
+            if avatar_file:
+                try:
+                    avatar = ImageOps.fit(Image.open(avatar_file).convert("RGB"), (600, 600))
+                    buf = io.BytesIO()
+                    avatar.save(buf, format="JPEG", quality=90)
+                    ss.p_photo = buf.getvalue()
+                except Exception as e:
+                    st.error(f"Unable to load profile photo: {e}")
+            if ss.p_photo:
+                st.image(ss.p_photo, width=112)
+                if st.button("Remove profile photo", use_container_width=True):
+                    ss.p_photo = None
+                    ss.photo_n += 1
+                    st.rerun()
+            st.text_input("Full name", key="p_name", placeholder="")
+            st.text_input("Designation", key="p_desig", placeholder="")
+            if st.button("Save profile", type="primary", use_container_width=True):
+                st.session_state["profile_saved_notice"] = True
+                st.rerun()
+            st.caption("Profile details are held for the current session. Persistent saving across refreshes requires browser storage or a database.")
+            if ss.pop("profile_saved_notice", False):
+                st.success("Profile saved for this session")
+        with st.expander("Report preferences"):
+            st.toggle("Add profile and date to pictures", key="p_stamp")
+            st.toggle("Include profile photo in PDF", key="include_profile_pdf")
+        with st.expander("Data and storage"):
+            st.caption("Saved reports are currently kept in this browser session.")
+            if st.button("Clear all saved reports", use_container_width=True):
+                ss.reports = []
+                st.success("Saved reports cleared")
+        with st.expander("About SiteTag"):
+            st.caption("SiteTag helps civil engineering teams create clear, consistent site progress reports.")
+            st.caption("Version 1.0")
+
+    tab_new, tab_rep = st.tabs(["Report", f"Saved ({len(ss.reports)})"])
 
     # ------------------------------------------------------------ NEW REPORT
     with tab_new:
@@ -615,18 +654,18 @@ def main():
         with st.container(border=True, key="card_loc"):
             sector = pick("Sector / Block", "sector",
                           ["Sector A", "Sector B", "Sector C", "MB01"],
-                          "Sector D ya koi bhi likhein")
+                          "Enter a sector or block")
             if module == "Infrastructure":
                 path = pick("Path / Unit", "path_i", ["Road", "Street", "Driveway", "Part"],
-                            "Road 8 ya koi bhi likhein", suffix=" ")
+                            "Enter a road or path", suffix=" ")
                 side = pick("Side", "side_i", ["Left Side", "Right Side"],
-                            "Left Side ya koi bhi likhein")
+                            "Enter a side")
             else:
                 path = pick("Building / Unit", "path_s", ["Masjid", "House", "Plaza", "Part"],
-                            "House 5 ya koi bhi likhein", suffix=" ")
+                            "Enter a building or unit", suffix=" ")
                 side = pick("Floor", "side_s",
                             ["Ground Floor", "First Floor", "Second Floor", "Roof"],
-                            "Third Floor ya koi bhi likhein")
+                            "Enter a floor level")
 
         st.markdown('<div class="sec">2 · Photo</div>', unsafe_allow_html=True)
         prof = get_profile()
@@ -649,12 +688,12 @@ def main():
                 c1, c2 = st.columns(2)
                 if c1.button("✨ AI Auto-Label", type="primary", use_container_width=True):
                     try:
-                        with st.spinner("AI photo dekh raha hai..."):
+                        with st.spinner("Analyzing photo..."):
                             fresh = ai_labels(img)
                         ss.labels = [l for l in ss.labels if not l.get("ai")] + fresh
                         ss.selected, ss.lab_pick = None, None
                     except Exception as e:
-                        st.error(f"AI label nahi laga, manual add karein. ({e})")
+                        st.error(f"AI labeling failed. You can add labels manually. ({e})")
                 if c2.button("➕ Add Label", use_container_width=True):
                     ss.labels.append(new_label("New Label", *SPOTS[len(ss.labels) % 4]))
 
@@ -663,7 +702,7 @@ def main():
                     shown, key=f"img_{ss.widget_n}", width="stretch",
                     image_format="JPEG", jpeg_quality=88)
                 if ss.labels:
-                    st.caption("👆 Photo par label ko tap karein, description khud ban jayegi")
+                    st.caption("Select a label on the photo to generate its description")
                 if click:
                     stamp = (click["x"], click["y"], click.get("unix_time"))
                     if stamp != ss.last_click:
@@ -684,9 +723,9 @@ def main():
                         if sid in tags:
                             ss.selected = sid
                             ss.desc = format_caption(tags[sid])
-                    st.pills("Ya yahan se label chunein", list(tags), key="lab_pick",
+                    st.pills("Select a label", list(tags), key="lab_pick",
                              format_func=lambda i: tags[i], on_change=choose)
-                    with st.expander("✏️ Labels edit karein"):
+                    with st.expander("Edit labels"):
                         for lab in list(ss.labels):
                             i = lab["id"]
                             lab["tag"] = st.text_input("Text", lab["tag"], key=f"tag{i}")
@@ -706,17 +745,17 @@ def main():
                 def magic():
                     raw = ss.desc
                     if not raw.strip():
-                        ss.msg = ("warning", "Pehle kuch likhein")
+                        ss.msg = ("warning", "Enter a work description first")
                         return
                     ss.msg = None
                     try:
                         raw = ai_fix(raw)
                     except Exception as e:
-                        ss.msg = ("info", f"AI ke baghair sirf rules lagaye hain. ({e})")
+                        ss.msg = ("info", f"AI formatting was unavailable. Standard formatting rules were applied. ({e})")
                     ss.desc = format_caption(raw)
 
                 st.text_area("Description", key="desc", height=90,
-                             placeholder="Label par tap karein ya yahan likhein (compac, brick work...)")
+                             placeholder="Enter a work description or select a photo label")
                 st.button("🪄 Magic Auto-Fix", on_click=magic, use_container_width=True)
                 if ss.msg:
                     getattr(st, ss.msg[0])(ss.msg[1])
@@ -733,14 +772,14 @@ def main():
                 c1, c2 = st.columns(2)
                 c1.download_button("🖼️ Save Picture", jpg, "sitetag.jpg", "image/jpeg",
                                    use_container_width=True)
-                c2.download_button("📄 Save PDF", make_pdf([one], prof), "sitetag.pdf",
+                c2.download_button("📄 Save PDF", make_pdf([one], prof if prof.get("photo") and ss.include_profile_pdf else {**prof, "photo": None}), "sitetag.pdf",
                                    "application/pdf", use_container_width=True,
                                    disabled=not caption)
                 share_button("📤 Share Picture (WhatsApp, Telegram, Email...)", "sitetag.jpg",
                              "image/jpeg", to_jpg(full, 88, 1800), caption)
                 if caption:
                     with st.container(key="wa"):
-                        st.link_button("📲 WhatsApp (sirf caption)",
+                        st.link_button("📲 Share caption on WhatsApp",
                                        "https://wa.me/?text=" + quote(caption),
                                        use_container_width=True)
 
@@ -749,7 +788,7 @@ def main():
                     ss.labels, ss.selected, ss.photo_id, ss.lab_pick = [], None, None, None
                     ss.last_click, ss.desc = None, ""
                     ss.widget_n += 1
-                    ss.flash = "Report save ho gayi"
+                    ss.flash = "Report saved successfully"
 
                 st.button("✅ Add to Today's Reports", type="primary", use_container_width=True,
                           disabled=not caption, on_click=add_report,
@@ -758,9 +797,9 @@ def main():
     # --------------------------------------------------------- SAVED REPORTS
     with tab_rep:
         if not ss.reports:
-            st.info("Abhi koi report nahi. Browser refresh karne se list khali ho jati hai.")
+            st.info("No saved reports yet.")
         else:
-            st.warning("Refresh se pehle PDF download kar lein")
+            st.warning("Download your PDF before leaving or refreshing this session.")
             chosen = []
             for n, r in enumerate(ss.reports):
                 with st.container(border=True, key=f"card_rep{n}"):
@@ -771,38 +810,12 @@ def main():
                         ss.reports.pop(n)
                         st.rerun()
             if chosen:
-                pdf = make_pdf(chosen, get_profile())
+                pdf = make_pdf(chosen, (lambda p: p if p.get("photo") and ss.include_profile_pdf else {**p, "photo": None})(get_profile()))
                 name = f"SiteTag_{now():%Y-%m-%d}.pdf"
                 st.download_button("📄 Generate Daily PDF Report", pdf, name, "application/pdf",
                                    type="primary", use_container_width=True)
                 share_button("📤 Share PDF", name, "application/pdf", pdf)
 
-    # --------------------------------------------------------------- PROFILE
-    with tab_prof:
-        st.markdown('<div class="sec">Aap ka profile</div>', unsafe_allow_html=True)
-        with st.container(border=True, key="card_prof"):
-            st.text_input("Naam", key="p_name", placeholder="Engr. Ali Khan")
-            st.text_input("Designation", key="p_desig", placeholder="Site Engineer")
-            st.text_input("Company", key="p_company", placeholder="ABC Construction")
-            st.text_input("Project", key="p_project", placeholder="Citi Housing Kharian")
-            logo = st.file_uploader("Logo (optional)", type=["png", "jpg", "jpeg"],
-                                    key=f"logo{ss.logo_n}")
-            if logo:
-                lg = Image.open(logo).convert("RGBA")
-                lg.thumbnail((400, 400))
-                buf = io.BytesIO()
-                lg.save(buf, "PNG")
-                ss.p_logo = buf.getvalue()
-            if ss.p_logo:
-                st.image(ss.p_logo, width=90)
-
-                def drop_logo():
-                    ss.p_logo = None
-                    ss.logo_n += 1
-                st.button("Logo hata dein", on_click=drop_logo)
-            st.toggle("Picture par profile aur date lagayein", key="p_stamp")
-            st.caption("Ye detail Save Picture, Share aur PDF teeno mein aati hai. "
-                       "Page refresh karne par profile dobara bharna hoga.")
 
 
 if __name__ == "__main__":
